@@ -6,6 +6,7 @@ var _name_edit: LineEdit
 var _code_edit: LineEdit
 var _status: Label
 var _home: VBoxContainer
+var _acct_lbl: Label
 var _home_card: PanelContainer
 var _lobby: VBoxContainer
 var _lobby_card: PanelContainer
@@ -68,8 +69,14 @@ func _ready() -> void:
 			"browse": Net.list_rooms()
 		_pending = "")
 	Net.room_state.connect(_on_view)
+	Net.account.connect(func(_i: Dictionary) -> void:
+		if is_instance_valid(_acct_lbl):
+			_acct_lbl.text = _acct_text())
 	Net.net_error.connect(func(c: String, m: String) -> void:
 		_set_status("[%s] %s" % [c, m])
+		# §2.1 : pseudo refusé — on pré-remplit le champ avec la suggestion.
+		if (c == "name_taken" or c == "pseudo_taken") and "suggestion: " in m:
+			_name_edit.text = m.split("suggestion: ")[1]
 		if _browse.visible:
 			_browse_status.text = m
 			_browse_status.add_theme_color_override("font_color", UI.RED_DK)
@@ -312,6 +319,16 @@ func _build_ui() -> void:
 	ht.gui_input.connect(func(ev: InputEvent) -> void:
 		if UI.tap(ev):
 			_howto_modal())
+
+	# Compte v1 : inscription / login / conversion invité → compte.
+	var acc := CenterContainer.new()
+	_acct_lbl = UI.label(_acct_text(), 17, UI.BLUE, 700)
+	_acct_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
+	acc.add_child(_acct_lbl)
+	_home.add_child(acc)
+	_acct_lbl.gui_input.connect(func(ev: InputEvent) -> void:
+		if UI.tap(ev):
+			_account_modal())
 
 	_status = UI.label("", 20, UI.RED_DK)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -720,6 +737,58 @@ func _howto_modal() -> void:
 		+ "• « Calza » = c'est exact : enchère juste, tu regagnes un dé ; ratée, tu en perds un.\n" \
 		+ "• Le paco (face 1) est joker : il compte pour n'importe quelle face.\n" \
 		+ "• À 0 dé tu es éliminé. Le dernier avec des dés gagne la table.")
+
+# Libellé du lien Compte : « Compte · pseudo » connecté, « Compte » sinon.
+func _acct_text() -> String:
+	if Net.account_info.is_empty():
+		return "Compte"
+	return "Compte · " + str(Net.account_info.get("pseudo", "?"))
+
+# Modale Compte (v1, §2.2) : invité → inscription (= conversion, les
+# stats du jeton suivent) ou login ; connecté → récap + déconnexion.
+func _account_modal() -> void:
+	var m := UI.open_modal(self, 480)
+	m.add_child(UI.pix_label("COMPTE", 13, UI.BLUE))
+	var status := UI.label("", 16, UI.RED_DK)
+	if not Net.account_info.is_empty():
+		var who := UI.label("Connecté : %s\n%s" % [
+			Net.account_info.get("pseudo", "?"), Net.account_info.get("email", "")], 20, UI.INK, 600)
+		who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		m.add_child(who)
+		var out := UI.button("SE DÉCONNECTER", "btn", true)
+		out.pressed.connect(func() -> void: Net.acc_logout())
+		m.add_child(out)
+	else:
+		var d := UI.label("Un compte réserve ton pseudo et garde tes stats. " \
+			+ "T'inscrire rattache tes parties d'invité au compte.", 17, UI.DIM, 600)
+		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		m.add_child(d)
+		var pe := _line_edit("Pseudo", 20)
+		pe.text = _name_edit.text
+		var ee := _line_edit("Email", 60)
+		var pw := _line_edit("Mot de passe (8 min)", 60)
+		pw.secret = true
+		m.add_child(pe)
+		m.add_child(ee)
+		m.add_child(pw)
+		var reg := UI.button("S'INSCRIRE", "primary", true)
+		reg.pressed.connect(func() -> void:
+			Net.acc_register(pe.text.strip_edges(), ee.text.strip_edges(), pw.text))
+		m.add_child(reg)
+		var log := UI.button("SE CONNECTER", "btn", true)
+		log.pressed.connect(func() -> void:
+			Net.acc_login(ee.text.strip_edges(), pw.text))
+		m.add_child(log)
+	m.add_child(status)
+	# Erreurs propres à la modale (bad_credentials, pseudo_taken…) +
+	# fermeture auto au succès (account reçu).
+	var err_cb := func(_c: String, msg: String) -> void: status.text = msg
+	var acc_cb := func(_i: Dictionary) -> void: m.close()
+	Net.net_error.connect(err_cb)
+	Net.account.connect(acc_cb)
+	m.tree_exited.connect(func() -> void:
+		Net.net_error.disconnect(err_cb)
+		Net.account.disconnect(acc_cb))
 
 # Envoie les options complètes avec un champ modifié — les clés du moteur
 # (§1.3) vivent sous options.game.

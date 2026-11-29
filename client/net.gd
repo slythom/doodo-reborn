@@ -11,6 +11,7 @@ signal game_events(events: Array)
 signal notice_msg(data: Dictionary)
 signal net_error(code: String, message: String)
 signal room_list(rooms: Array)
+signal account(info: Dictionary)
 
 const DEFAULT_URL := "wss://doodo.sylvainthomas.fr/ws"
 # Version du protocole — doit coller à protocol.ProtoVersion côté
@@ -28,6 +29,7 @@ var ws: WebSocketPeer
 var token := ""
 var last_name := ""
 var view := {}
+var account_info := {} # {pseudo, email} quand le jeton est lié à un compte (v1)
 var _was_open := false
 
 func _ready() -> void:
@@ -134,7 +136,11 @@ func _on_packet(txt: String) -> void:
 			if proto != PROTO_VERSION:
 				net_error.emit("version",
 					"serveur incompatible (proto v%d) — mets à jour l'APK" % proto)
+			account_info = UI.obj(data.get("account"))
 			welcome.emit(token)
+		"account":
+			account_info = data
+			account.emit(data)
 		"room_state":
 			view = data
 			room_state.emit(data)
@@ -190,3 +196,10 @@ func steal(seat: int) -> void: _send({"type": "action", "action": "steal", "seat
 func god_dice(dice: Array) -> void: _send({"type": "god_dice", "dice": dice})
 func rematch() -> void: _send({"type": "rematch"})
 func list_rooms() -> void: _send({"type": "list_rooms"})
+# Comptes v1 : register = aussi la conversion invité → compte (les stats
+# du jeton suivent). login rattache le jeton au compte existant.
+func acc_register(pseudo: String, email: String, pass_: String) -> void:
+	_send({"type": "register", "name": pseudo, "email": email, "pass": pass_})
+func acc_login(email: String, pass_: String) -> void:
+	_send({"type": "login", "email": email, "pass": pass_})
+func acc_logout() -> void: _send({"type": "logout"})
