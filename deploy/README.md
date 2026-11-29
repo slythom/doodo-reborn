@@ -49,6 +49,9 @@ sudo apt install caddy              # ou le dépôt officiel Caddy
 sudo cp deploy/Caddyfile /etc/caddy/Caddyfile   # éditer le domaine
 sudo cp deploy/doodo-server.service /etc/systemd/system/
 sudo cp doodo-server /usr/local/bin/
+# Persistance v1 : SQLite dans /var/lib/doodo (DOODO_DB dans l'unité).
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin doodo 2>/dev/null || true
+sudo mkdir -p /var/lib/doodo && sudo chown doodo:doodo /var/lib/doodo
 sudo systemctl daemon-reload
 sudo systemctl enable --now doodo-server caddy
 ```
