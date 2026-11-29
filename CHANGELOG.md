@@ -3,6 +3,18 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.10.18] — 2026-11-22
+
+### Ajouté
+- **Impacts d'objets en vue subjective** : quand un adversaire vous jette
+  un objet, le projectile part de sa main et arrive vers votre caméra.
+  Au premier objet reçu de la manche, une grosse éclaboussure opaque
+  (couleur de l'objet) se plaque sur l'écran avec coulures qui s'étirent,
+  masquant vos dés quelques secondes avant de s'évacuer — avec son
+  d'impact (`impact.mp3`). Les jets suivants de la manche n'affichent
+  que le projectile ; une nouvelle manche réarme l'effet. Respecte
+  « Réduire les animations » et le mute.
+
 ## [v0.10.17] — 2026-11-22
 
 ### Modifié
