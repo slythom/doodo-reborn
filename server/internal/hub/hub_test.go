@@ -79,7 +79,7 @@ func hello(t *testing.T, c *testClient, name string) string {
 }
 
 func TestEndToEndGame(t *testing.T) {
-	h := New()
+	h := New(nil)
 	srv := httptest.NewServer(h.Handler())
 	defer srv.Close()
 	wsURL := "ws" + srv.URL[4:] + "/ws"
@@ -140,7 +140,7 @@ func TestEndToEndGame(t *testing.T) {
 }
 
 func TestJoinByCode(t *testing.T) {
-	h := New()
+	h := New(nil)
 	srv := httptest.NewServer(h.Handler())
 	defer srv.Close()
 	wsURL := "ws" + srv.URL[4:] + "/ws"
@@ -168,7 +168,7 @@ func TestJoinByCode(t *testing.T) {
 }
 
 func TestSetOptionsEndToEnd(t *testing.T) {
-	h := New()
+	h := New(nil)
 	srv := httptest.NewServer(h.Handler())
 	defer srv.Close()
 	wsURL := "ws" + srv.URL[4:] + "/ws"
@@ -213,7 +213,7 @@ func TestSetOptionsEndToEnd(t *testing.T) {
 }
 
 func TestGodDiceEndToEnd(t *testing.T) {
-	h := New()
+	h := New(nil)
 	srv := httptest.NewServer(h.Handler())
 	defer srv.Close()
 	wsURL := "ws" + srv.URL[4:] + "/ws"
@@ -283,7 +283,7 @@ func TestGodDiceEndToEnd(t *testing.T) {
 }
 
 func TestListRooms(t *testing.T) {
-	h := New()
+	h := New(nil)
 	srv := httptest.NewServer(h.Handler())
 	defer srv.Close()
 	wsURL := "ws" + srv.URL[4:] + "/ws"
@@ -381,7 +381,7 @@ func decodeView(t *testing.T, env protocol.Envelope) *protocol.View {
 // Collision de jetons (§5) : un hello avec le jeton d'une conn VIVANTE
 // reçoit un jeton neuf au lieu de voler la session.
 func TestTokenCollisionLiveOwner(t *testing.T) {
-	h := New()
+	h := New(nil)
 	srv := httptest.NewServer(h.Handler())
 	defer srv.Close()
 	wsURL := "ws" + srv.URL[4:] + "/ws"
@@ -418,7 +418,7 @@ func TestTokenCollisionLiveOwner(t *testing.T) {
 // (socket morte non détectée) reprend la session — cas normal de la
 // reconnexion après crash.
 func TestTokenCollisionZombieTakeover(t *testing.T) {
-	h := New()
+	h := New(nil)
 	srv := httptest.NewServer(h.Handler())
 	defer srv.Close()
 	wsURL := "ws" + srv.URL[4:] + "/ws"
@@ -481,7 +481,7 @@ func TestTokenCollisionZombieTakeover(t *testing.T) {
 
 // Issue #5 : le client lit l'id du bot dans la vue et l'envoie à remove_bot.
 func TestRemoveBotEndToEnd(t *testing.T) {
-	h := New()
+	h := New(nil)
 	srv := httptest.NewServer(h.Handler())
 	defer srv.Close()
 	wsURL := "ws" + srv.URL[4:] + "/ws"

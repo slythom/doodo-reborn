@@ -83,6 +83,31 @@ type Room struct {
 	// Échéance du timer de tour armé (humain uniquement) — exposée en
 	// durée résiduelle dans la vue pour la jauge client (#22).
 	turnDeadline time.Time
+
+	// Persistance v1 (§2.3) : stats accumulées par siège pendant la
+	// partie, versées dans un EndRecord à game_over via OnEnd.
+	startedAt time.Time
+	diceLost  map[int]int
+	calzas    map[int]int
+	OnEnd     func(EndRecord)
+}
+
+// Participation = le bilan d'UN joueur humain dans la partie.
+type Participation struct {
+	Token     string
+	Pseudo    string
+	Placement int // 1 = vainqueur
+	DiceLost  int
+	Calzas    int // calzas réussis
+}
+
+// EndRecord est l'enregistrement d'une partie terminée, remis à OnEnd.
+type EndRecord struct {
+	StartedAt time.Time
+	EndedAt   time.Time
+	Ranked    bool // false = non classée (mode dieu, règle ranked_safe:false)
+	Scene     string
+	Players   []Participation
 }
 
 func New(code string, creator *Member, opts protocol.Options, rng *rand.Rand, emit EmitFunc, tf TimerFunc) *Room {
@@ -275,6 +300,9 @@ func (r *Room) Launch(byID string) error {
 	}
 	r.game = g
 	r.State = "playing"
+	r.startedAt = time.Now()
+	r.diceLost = map[int]int{}
+	r.calzas = map[int]int{}
 	r.armTurnLocked(0)
 	r.broadcastLocked() // après l'armement : la vue porte la deadline (#22)
 	return nil
@@ -330,9 +358,20 @@ func (r *Room) Act(id string, a game.Action) error {
 // partie et réarme le timer de tour (suspendu pendant la résolution).
 func (r *Room) afterGameEventsLocked(evs []game.Event) {
 	reveal := false
+	calzaChallenger := -1 // siège du calza en attente de verdict (§1.4)
 	for _, e := range evs {
 		if e.Type == game.EvReveal {
 			reveal = true
+			if e.Calza {
+				calzaChallenger = e.Player
+			}
+		}
+		if e.Type == game.EvDieLost {
+			r.diceLost[e.Player]++
+			if calzaChallenger >= 0 && e.Player != calzaChallenger {
+				r.calzas[calzaChallenger]++ // calza réussi : le perdant n'est pas le challenger
+			}
+			calzaChallenger = -1
 		}
 		if e.Type != game.EvBid {
 			pname := ""
@@ -354,6 +393,9 @@ func (r *Room) afterGameEventsLocked(evs []game.Event) {
 	if r.game.Over {
 		r.State = "finished"
 		r.stopTimerLocked()
+		if r.OnEnd != nil {
+			r.OnEnd(r.endRecordLocked())
+		}
 		r.broadcastLocked()
 		return
 	}
@@ -367,6 +409,35 @@ func (r *Room) afterGameEventsLocked(evs []game.Event) {
 		r.armTurnLocked(0)
 	}
 	r.broadcastLocked()
+}
+
+// endRecordLocked construit l'enregistrement de la partie terminée —
+// une participation par joueur HUMAIN (bots et spectateurs exclus, §2.3).
+// Classée = ni mode dieu ni règle ranked_safe:false.
+func (r *Room) endRecordLocked() EndRecord {
+	rec := EndRecord{
+		StartedAt: r.startedAt,
+		EndedAt:   time.Now(),
+		Ranked:    !r.Opts.GodMode && r.game.Rules().RankedSafe(),
+		Scene:     r.Opts.Scene,
+	}
+	place := map[int]int{}
+	for i, seat := range r.ranking {
+		place[seat] = i + 1
+	}
+	for seat, m := range r.seats {
+		if m == nil || m.Bot {
+			continue
+		}
+		rec.Players = append(rec.Players, Participation{
+			Token:     m.ID,
+			Pseudo:    m.Name,
+			Placement: place[seat],
+			DiceLost:  r.diceLost[seat],
+			Calzas:    r.calzas[seat],
+		})
+	}
+	return rec
 }
 
 // ---- Présence ----

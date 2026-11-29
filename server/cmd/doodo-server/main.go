@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"doodo/internal/hub"
+	"doodo/internal/store"
 )
 
 func main() {
@@ -23,7 +24,23 @@ func main() {
 	if addr == "" {
 		addr = ":8080"
 	}
-	h := hub.New()
+	// Persistance v1 : DOODO_DB = chemin SQLite (défaut ./doodo.db).
+	// DOODO_DB=off désactive — utile pour des tests sans stockage.
+	var st *store.Store
+	if dbPath := os.Getenv("DOODO_DB"); dbPath != "off" {
+		if dbPath == "" {
+			dbPath = "doodo.db"
+		}
+		var err error
+		st, err = store.Open(dbPath)
+		if err != nil {
+			slog.Error("store open", "path", dbPath, "err", err)
+			os.Exit(1)
+		}
+		defer st.Close()
+		slog.Info("store", "path", dbPath)
+	}
+	h := hub.New(st)
 	slog.Info("doodo-server", "addr", addr)
 	if err := http.ListenAndServe(addr, h.Handler()); err != nil {
 		slog.Error("serveur arrêté", "err", err)

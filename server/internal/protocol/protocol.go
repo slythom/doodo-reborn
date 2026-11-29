@@ -36,6 +36,9 @@ type ClientMsg struct {
 	Dice []int `json:"dice,omitempty"`
 	// steal (règle Calzone §1.5 : siège de la victime désignée)
 	Seat int `json:"seat,omitempty"`
+	// comptes v1 (§2.2) : register / login
+	Email string `json:"email,omitempty"`
+	Pass  string `json:"pass,omitempty"`
 }
 
 // ---- Options de table (specs §1.3) ----
@@ -100,9 +103,16 @@ type Envelope struct {
 const ProtoVersion = 1
 
 type Welcome struct {
-	Token string `json:"token"`
-	Name  string `json:"name"`
-	Proto int    `json:"proto"`
+	Token   string       `json:"token"`
+	Name    string       `json:"name"`
+	Proto   int          `json:"proto"`
+	Account *AccountInfo `json:"account,omitempty"` // non nil = session liée à un compte
+}
+
+// AccountInfo est l'identité compte exposée au client (§2.2).
+type AccountInfo struct {
+	Pseudo string `json:"pseudo"`
+	Email  string `json:"email"`
 }
 
 type Error struct {

@@ -1,0 +1,203 @@
+// Comptes joueurs v1 (specs §2.2) : register / login / logout sur le
+// canal WS — le jeton reste l'identité, le compte s'y rattache.
+//
+// Mots de passe : argon2id (encodage type PHC). Validation des entrées :
+// pseudo 2-20 car. alphanum+symboles courants, email format minimal,
+// mdp ≥ 8 — pas de vérification d'email (pas de SMTP en v1 socle).
+package hub
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/base64"
+	"fmt"
+	"log/slog"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/crypto/argon2"
+
+	"doodo/internal/protocol"
+	"doodo/internal/store"
+)
+
+var (
+	pseudoRE = regexp.MustCompile(`^[\p{L}\p{N} _\-.]{2,20}$`)
+	emailRE  = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+)
+
+// authAttempts limite les tentatives register/login (5/min par session).
+type authAttempts struct {
+	mu    sync.Mutex
+	times []time.Time
+}
+
+func (a *authAttempts) allow() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	cut := time.Now().Add(-time.Minute)
+	keep := a.times[:0]
+	for _, t := range a.times {
+		if t.After(cut) {
+			keep = append(keep, t)
+		}
+	}
+	a.times = keep
+	if len(a.times) >= 5 {
+		return false
+	}
+	a.times = append(a.times, time.Now())
+	return true
+}
+
+var attempts sync.Map // *session -> *authAttempts
+
+func throttle(s *session) bool {
+	v, _ := attempts.LoadOrStore(s, &authAttempts{})
+	return v.(*authAttempts).allow()
+}
+
+// ---- dispatch ----
+
+// register : inscription (pseudo + email + mdp). Si le jeton porte déjà
+// des participations en invité, elles deviennent celles du compte —
+// c'est la conversion invité → compte (§2.2).
+func (h *Hub) register(c *conn, s *session, m protocol.ClientMsg) {
+	if h.store == nil {
+		h.sendErr(c, "no_store", "comptes indisponibles sur ce serveur")
+		return
+	}
+	if s.accountID != 0 {
+		h.sendErr(c, "already_account", "session déjà liée à un compte")
+		return
+	}
+	if !throttle(s) {
+		h.sendErr(c, "throttled", "trop de tentatives — réessaie dans une minute")
+		return
+	}
+	pseudo, email := strings.TrimSpace(m.Name), strings.TrimSpace(m.Email)
+	if !pseudoRE.MatchString(pseudo) {
+		h.sendErr(c, "bad_pseudo", "pseudo invalide (2-20 car., lettres/chiffres/_-.)")
+		return
+	}
+	if !emailRE.MatchString(email) {
+		h.sendErr(c, "bad_email", "email invalide")
+		return
+	}
+	if len(m.Pass) < 8 {
+		h.sendErr(c, "bad_pass", "mot de passe trop court (8 car. min)")
+		return
+	}
+	id, err := h.store.CreateAccount(pseudo, email, hashPass(m.Pass))
+	switch {
+	case err == store.ErrPseudoTaken:
+		h.sendErr(c, "pseudo_taken", "pseudo déjà réservé — suggestion: "+suggestName(pseudo))
+		return
+	case err == store.ErrEmailTaken:
+		h.sendErr(c, "email_taken", "email déjà utilisé")
+		return
+	case err != nil:
+		slog.Error("register", "err", err)
+		h.sendErr(c, "store_err", "inscription impossible")
+		return
+	}
+	if err := h.store.LinkAccount(s.token, id); err != nil {
+		slog.Error("link account", "err", err)
+	}
+	h.mu.Lock()
+	s.accountID = id
+	s.name = pseudo
+	if s.member != nil {
+		s.member.Name = pseudo
+	}
+	h.mu.Unlock()
+	slog.Info("compte créé", "pseudo", pseudo)
+	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{Pseudo: pseudo, Email: email}})
+}
+
+// login : rattache le jeton au compte existant — les participations
+// passées du jeton RESTENT au jeton, seules les futures sont rattachées
+// (elles le sont par token de toute façon — donc tout suit).
+func (h *Hub) login(c *conn, s *session, m protocol.ClientMsg) {
+	if h.store == nil {
+		h.sendErr(c, "no_store", "comptes indisponibles sur ce serveur")
+		return
+	}
+	if !throttle(s) {
+		h.sendErr(c, "throttled", "trop de tentatives — réessaie dans une minute")
+		return
+	}
+	a, err := h.store.AccountByEmail(strings.TrimSpace(m.Email))
+	if err != nil || !checkPass(a.PassHash, m.Pass) {
+		h.sendErr(c, "bad_credentials", "email ou mot de passe incorrect")
+		return
+	}
+	if err := h.store.LinkAccount(s.token, a.ID); err != nil {
+		slog.Error("link account", "err", err)
+	}
+	h.mu.Lock()
+	s.accountID = a.ID
+	s.name = a.Pseudo
+	if s.member != nil {
+		s.member.Name = a.Pseudo
+	}
+	h.mu.Unlock()
+	slog.Info("login", "pseudo", a.Pseudo)
+	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{Pseudo: a.Pseudo, Email: a.Email}})
+}
+
+// logout : détache le jeton du compte — la session redevient invitée.
+func (h *Hub) logout(c *conn, s *session) {
+	if h.store != nil {
+		if err := h.store.LinkAccount(s.token, 0); err != nil {
+			slog.Error("unlink account", "err", err)
+		}
+	}
+	h.mu.Lock()
+	s.accountID = 0
+	h.mu.Unlock()
+	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{}})
+}
+
+// ---- argon2id (format PHC : $argon2id$v=19$m=..,t=..,p=..$salt$hash) ----
+
+const (
+	argonTime    = 2
+	argonMemory  = 64 * 1024 // 64 Mio
+	argonThreads = 2
+	argonKeyLen  = 32
+	argonSaltLen = 16
+)
+
+func hashPass(pass string) string {
+	salt := make([]byte, argonSaltLen)
+	_, _ = rand.Read(salt)
+	key := argon2.IDKey([]byte(pass), salt, argonTime, argonMemory, argonThreads, argonKeyLen)
+	return fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
+		argon2.Version, argonMemory, argonTime, argonThreads,
+		base64.RawStdEncoding.EncodeToString(salt),
+		base64.RawStdEncoding.EncodeToString(key))
+}
+
+func checkPass(encoded, pass string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 6 || parts[1] != "argon2id" {
+		return false
+	}
+	var mem, tm, th uint32
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &mem, &tm, &th); err != nil {
+		return false
+	}
+	salt, err := base64.RawStdEncoding.DecodeString(parts[4])
+	if err != nil {
+		return false
+	}
+	want, err := base64.RawStdEncoding.DecodeString(parts[5])
+	if err != nil {
+		return false
+	}
+	got := argon2.IDKey([]byte(pass), salt, tm, mem, uint8(th), uint32(len(want)))
+	return subtle.ConstantTimeCompare(got, want) == 1
+}

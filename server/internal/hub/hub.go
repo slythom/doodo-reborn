@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -22,6 +23,7 @@ import (
 	"doodo/internal/game"
 	"doodo/internal/protocol"
 	"doodo/internal/room"
+	"doodo/internal/store"
 )
 
 const (
@@ -37,10 +39,11 @@ const (
 
 // session identifie un client authentifié par son jeton invité.
 type session struct {
-	token  string
-	name   string
-	room   *room.Room
-	member *room.Member
+	token     string
+	name      string
+	room      *room.Room
+	member    *room.Member
+	accountID int64 // 0 = invité (§2.1) — compte lié au jeton sinon
 }
 
 // conn est une connexion WS active, adressable par le token de sa session.
@@ -57,13 +60,15 @@ type Hub struct {
 	conns    map[string]*conn      // token -> conn
 	queue    []*session            // file matchmaking
 	queueTmr *time.Timer
+	store    *store.Store // persistance v1 (nil = sans DB, tests)
 }
 
-func New() *Hub {
+func New(s *store.Store) *Hub {
 	return &Hub{
 		rooms:    map[string]*room.Room{},
 		sessions: map[string]*session{},
 		conns:    map[string]*conn{},
+		store:    s,
 	}
 }
 
@@ -207,6 +212,12 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		}
 	case "list_rooms":
 		h.listRooms(c)
+	case "register":
+		h.register(c, s, m)
+	case "login":
+		h.login(c, s, m)
+	case "logout":
+		h.logout(c, s)
 	case "leave":
 		h.leave(s)
 	case "hello":
@@ -215,7 +226,7 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		if s.room != nil && s.member != nil {
 			s.room.Reconnected(s.member)
 		}
-		h.deliver(c, protocol.Envelope{Type: "welcome", Data: protocol.Welcome{Token: s.token, Name: s.name, Proto: protocol.ProtoVersion}})
+		h.deliver(c, protocol.Envelope{Type: "welcome", Data: h.welcomeFor(s)})
 	default:
 		h.sendErr(c, "unknown_type", "type de message inconnu: "+m.Type)
 	}
@@ -283,7 +294,34 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 		s = &session{token: token}
 		h.sessions[token] = s
 	}
+	h.mu.Unlock()
+
+	// Persistance : le jeton entre en base (idempotent) et le compte lié
+	// est chargé — un invité converti retrouve son compte à chaque hello.
+	var accountID int64
+	if h.store != nil {
+		if err := h.store.UpsertToken(token); err != nil {
+			slog.Error("store UpsertToken", "err", err)
+		}
+		if id, err := h.store.TokenAccount(token); err == nil {
+			accountID = id
+		}
+	}
+	// §2.1 : un pseudo réservé par un AUTRE compte est refusé, avec une
+	// suggestion alternative — le client redemande un hello.
+	if h.store != nil {
+		if taken, err := h.store.PseudoTakenByOther(name, accountID); err == nil && taken {
+			h.deliver(c, protocol.Envelope{Type: "error", Data: protocol.Error{
+				Code:    "name_taken",
+				Message: "pseudo réservé par un compte — suggestion: " + suggestName(name),
+			}})
+			return nil
+		}
+	}
+
+	h.mu.Lock()
 	s.name = name
+	s.accountID = accountID
 	h.conns[token] = c
 	h.mu.Unlock()
 
@@ -296,9 +334,21 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 	if s.room != nil && s.member != nil {
 		s.room.Reconnected(s.member)
 	}
-	h.deliver(c, protocol.Envelope{Type: "welcome", Data: protocol.Welcome{Token: token, Name: name, Proto: protocol.ProtoVersion}})
+	h.deliver(c, protocol.Envelope{Type: "welcome", Data: h.welcomeFor(s)})
 	slog.Info("hello", "token", token[:8], "name", name, "rejoin", s.room != nil)
 	return s
+}
+
+// welcomeFor construit le Welcome de la session — avec l'AccountInfo
+// quand le jeton est lié à un compte (§2.2).
+func (h *Hub) welcomeFor(s *session) protocol.Welcome {
+	w := protocol.Welcome{Token: s.token, Name: s.name, Proto: protocol.ProtoVersion}
+	if s.accountID != 0 && h.store != nil {
+		if a, err := h.store.AccountByID(s.accountID); err == nil {
+			w.Account = &protocol.AccountInfo{Pseudo: a.Pseudo, Email: a.Email}
+		}
+	}
+	return w
 }
 
 // connAlive sonde la conn par un ping WS (2 s max) : réponse = conn
@@ -329,6 +379,7 @@ func (h *Hub) createRoom(c *conn, s *session, m protocol.ClientMsg) {
 	r := room.New(code, member, opts, nil, h.emit, func(d time.Duration, f func()) interface{ Stop() bool } {
 		return time.AfterFunc(d, f)
 	})
+	r.OnEnd = h.persistGame
 	h.mu.Lock()
 	h.rooms[code] = r
 	h.mu.Unlock()
@@ -493,6 +544,7 @@ func (h *Hub) matchmakeLocked() {
 	member := &room.Member{ID: first.token, Name: first.name}
 	r := room.New(h.newCode(), member, opts, nil, h.emit,
 		func(d time.Duration, f func()) interface{ Stop() bool } { return time.AfterFunc(d, f) })
+	r.OnEnd = h.persistGame
 	h.rooms[r.Code] = r
 	h.joinSession(first, r, member)
 
@@ -563,7 +615,39 @@ func (h *Hub) roomCall(c *conn, s *session, f func(*room.Room) error) {
 	}
 }
 
+// persistGame traduit l'EndRecord de la room en écriture SQLite — async :
+// le hook est appelé sous room.mu, l'écriture ne doit pas le retenir.
+func (h *Hub) persistGame(rec room.EndRecord) {
+	if h.store == nil {
+		return
+	}
+	go func() {
+		g := store.GameRecord{
+			StartedAt: rec.StartedAt,
+			EndedAt:   rec.EndedAt,
+			Ranked:    rec.Ranked,
+			Scene:     rec.Scene,
+		}
+		for _, p := range rec.Players {
+			g.Players = append(g.Players, store.Participation{
+				Token: p.Token, Pseudo: p.Pseudo, Placement: p.Placement,
+				DiceLost: p.DiceLost, Calzas: p.Calzas,
+			})
+		}
+		if err := h.store.RecordGame(g); err != nil {
+			slog.Error("persistGame", "err", err)
+		}
+	}()
+}
+
 // ---- Utilitaires ----
+
+// suggestName propose un pseudo de rechange (§2.1) : base + 2 chiffres.
+func suggestName(base string) string {
+	var b [1]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("%s%d", base, 10+int(b[0])%90)
+}
 
 func newToken() string {
 	b := make([]byte, 16)
