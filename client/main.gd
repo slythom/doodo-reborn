@@ -43,6 +43,7 @@ var status_lbl: Label        # pill de toast (chat, élimination…)
 var chat_panel: PanelContainer # panneau des messages prédéfinis (§4.3)
 var _left_col: VBoxContainer    # colonne chat+mute (bord gauche, bas)
 var _items_col: VBoxContainer   # colonne items (bord droit, bas)
+var _drip_done := false         # coulissures d'écran déjà jouées cette manche (1er jet reçu)
 var my_dice_box: HBoxContainer # ma main : icônes de dés 2D
 var hand_cc: CenterContainer   # centreur de ma main (repositionné au-dessus du panneau)
 var hud_layer: CanvasLayer     # modales (dés révélés) ajoutées ici : au-dessus de tout le HUD
@@ -680,6 +681,7 @@ func _on_events(events: Array) -> void:
 		match e.get("type", ""):
 			"round_start":
 				_queue_sfx("dices")
+				_drip_done = false
 			"reveal":
 				_shake = 0.13 # verdict dudo/calza (#42)
 				_shake_t = 0.0
@@ -1176,7 +1178,11 @@ func _on_notice(d: Dictionary) -> void:
 			# ne pas rejouer notre propre emote (déjà animée en optimiste)
 			if d.get("from", "") != Net.last_name and ITEMS.has(d.get("text", "")):
 				var seat := int(d.get("target", "-1"))
-				if seats.has(seat) and seats[seat].has("mii"):
+				if seat == int(view.get("your_seat", -2)):
+					# Moi la cible : pas de Mii — le projectile arrive en vue
+					# subjective vers la caméra ; coulissures au 1er jet reçu.
+					_item_incoming(d.get("text"), int(d.get("from_seat", -1)))
+				elif seats.has(seat) and seats[seat].has("mii"):
 					_throw_item(seats[seat]["mii"], d.get("text"), int(d.get("from_seat", -1)))
 		"chat":
 			var from_name := String(d.get("from", "?"))
@@ -2391,6 +2397,103 @@ func _item_impact(mii: Node3D, kind: String, node: Node3D, at: Vector3, from := 
 	# Caca : la puanteur s'attarde au-dessus de la victime.
 	if item.get("stink", false):
 		_add_stink(mii)
+
+# Un item m'est lancé : vue subjective — le projectile part du lanceur et
+# arrive vers la caméra en grossissant (« frappe la lentille »). L'impact
+# déclenche les coulissures d'écran UNIQUEMENT au premier jet reçu de la
+# manche ; les lancers suivants n'affichent que l'arrivée.
+func _item_incoming(kind: String, from_seat: int) -> void:
+	var item: Dictionary = ITEMS[kind]
+	var node := _item_projectile(kind, item.color)
+	add_child(node)
+	# Origine : la main du lanceur ; spectateur/inconnu → centre du fond de table.
+	var p0 := Vector3(0, 1.35, -1.5)
+	if from_seat >= 0 and seats.has(from_seat) and seats[from_seat].has("mii"):
+		var fm: Node3D = seats[from_seat]["mii"]
+		var inward := -fm.global_position
+		inward.y = 0
+		p0 = fm.global_position + Vector3(0, 1.25, 0) + inward.normalized() * 0.3
+	var p2 := Vector3(0, 1.75, 3.1)  # juste devant la caméra, au-dessus de l'axe
+	var mid := (p0 + p2) / 2.0 + Vector3(0, 0.5, 0)
+	var twn := create_tween()
+	twn.tween_method(_bezier_move.bind(node, p0, mid, p2), 0.0, 1.0, 0.6).set_ease(Tween.EASE_IN)
+	var spin: Vector3 = item.get("spin", Vector3.ZERO)
+	if spin != Vector3.ZERO:
+		twn.parallel().tween_property(node, "rotation", spin, 0.6)
+	# Conserve la silhouette (ellipsoïde de l'œuf) en multipliant l'échelle.
+	twn.parallel().tween_property(node, "scale", node.scale * 3.2, 0.6).set_ease(Tween.EASE_IN)
+	twn.tween_callback(_incoming_impact.bind(node, item))
+
+func _incoming_impact(node: Node3D, item: Dictionary) -> void:
+	node.queue_free()
+	if _drip_done or UI.reduce_anim:
+		return
+	_drip_done = true
+	_sfx("impact")
+	_screen_drips(item.get("splat", item.color))
+
+# Coulissures : stries colorées qui glissent du haut vers le bas de l'écran,
+# au-dessus du HUD — donc en passant sur ma main. ~5 s par strie, fondu sur
+# le dernier tiers de la glisse.
+func _screen_drips(col: Color) -> void:
+	var vp := hud_layer.get_viewport().get_visible_rect().size
+	var tr := TextureRect.new()
+	tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tr.texture = _make_screen_splat_texture(col)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_SCALE
+	var w := vp.x * 1.15
+	tr.size = Vector2(w, w)
+	tr.modulate.a = 1.0
+	tr.position = Vector2((vp.x - w) * 0.5, -w)
+	hud_layer.add_child(tr)
+	# La tache claque sur l'écran, stationne en masquant les dés, puis
+	# s'évacue vers le bas en fondant — ~6 s au total.
+	var t := create_tween()
+	t.tween_property(tr, "position:y", vp.y - w * 0.9, 0.75).set_ease(Tween.EASE_OUT)
+	t.parallel().tween_property(tr, "size:y", w * 1.18, 3.6).set_ease(Tween.EASE_IN_OUT)
+	t.tween_interval(2.7)
+	t.tween_property(tr, "position:y", vp.y + 80.0, 2.3).set_ease(Tween.EASE_IN)
+	t.parallel().tween_property(tr, "modulate:a", 0.0, 1.9)
+	t.tween_callback(tr.queue_free)
+
+# Éclaboussure écran 512×512 : grappe dense de taches en haut, satellites
+# périphériques, puis des coulures fuselées terminées par une goutte.
+func _make_screen_splat_texture(col: Color) -> ImageTexture:
+	var img := Image.create(512, 512, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	col = Color(col, 1.0) # opaque à fond : l'écran doit être masqué
+	var halo := Color(col, 0.65)
+	for i in 30:
+		var c := Vector2i(256 + randi_range(-105, 105), 195 + randi_range(-75, 75))
+		_blot(img, c, randi_range(30, 72), halo)
+	for i in 30:
+		var c := Vector2i(256 + randi_range(-105, 105), 195 + randi_range(-75, 75))
+		_blot(img, c, randi_range(26, 64), col)
+	for i in 16:
+		var a := randf() * TAU
+		var c := Vector2i(256 + int(cos(a) * randf_range(125.0, 230.0)),
+			195 + int(sin(a) * randf_range(85.0, 160.0)))
+		_blot(img, c, randi_range(5, 17), col)
+	var x := 150 + randi_range(0, 50)
+	while x < 370:
+		var len := randi_range(110, 290)
+		var w0 := randi_range(8, 16)
+		var y0 := 235 + randi_range(-25, 25)
+		for yy in range(y0, y0 + len, maxi(w0 - 4, 3)):
+			var r := maxi(w0 - int(float(yy - y0) / len * w0 * 0.55), 3)
+			_blot(img, Vector2i(x + randi_range(-2, 2), yy), r, col)
+		_blot(img, Vector2i(x, y0 + len), randi_range(9, 16), col)
+		x += randi_range(48, 95)
+	return ImageTexture.create_from_image(img)
+
+func _blot(img: Image, c: Vector2i, r: int, color: Color) -> void:
+	var sz := img.get_size()
+	for x in range(c.x - r, c.x + r + 1):
+		for y in range(c.y - r, c.y + r + 1):
+			if (x - c.x) * (x - c.x) + (y - c.y) * (y - c.y) <= r * r \
+					and x >= 0 and x < sz.x and y >= 0 and y < sz.y:
+				img.set_pixel(x, y, color)
 
 # Dégoulinures : fines traînées qui s'allongent depuis le bord bas du splat,
 # puis une goutte se détache et dévale le visage. Enfants du splat : elles
