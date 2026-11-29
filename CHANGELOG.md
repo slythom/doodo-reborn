@@ -3,6 +3,25 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.11.0] — 2026-11-29
+
+### Ajouté
+- **Socle comptes & persistance (v1, §2)** : SQLite embarqué côté serveur
+  (`internal/store`) — comptes, jetons invités, historique des parties.
+- **Inscription / connexion / déconnexion** sur l'écran d'accueil
+  (lien « Compte ») : pseudo + email + mot de passe (argon2id), pas de
+  vérification d'email pour l'instant.
+- **Conversion invité → compte** : s'inscrire rattache le jeton au
+  compte — les parties jouées en invité (persistées dès cette version)
+  deviennent celles du compte.
+- **Unicité des pseudos** (§2.1) : un pseudo réservé par un compte est
+  refusé avec suggestion alternative (pré-remplie dans le champ pseudo).
+- **Historique des parties** enregistré à chaque fin de partie
+  (participation par humain : placement, dés perdus, calzas réussis) —
+  parties non classées exclues des stats à venir (mode dieu, règles
+  `ranked_safe:false`). Invisible pour l'instant : le profil arrive à
+  l'étape suivante.
+
 ## [v0.10.18] — 2026-11-22
 
 ### Ajouté
