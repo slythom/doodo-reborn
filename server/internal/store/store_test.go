@@ -1,0 +1,108 @@
+package store
+
+import (
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func openTest(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestTokenLifecycle(t *testing.T) {
+	s := openTest(t)
+	if err := s.UpsertToken("tok1"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.TokenAccount("tok1")
+	if err != nil || id != 0 {
+		t.Fatalf("jeton neuf devrait être invité: id=%d err=%v", id, err)
+	}
+	accID, err := s.CreateAccount("alice", "a@x.fr", "hash")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LinkAccount("tok1", accID); err != nil {
+		t.Fatal(err)
+	}
+	id, _ = s.TokenAccount("tok1")
+	if id != accID {
+		t.Fatalf("account_id attendu %d, got %d", accID, id)
+	}
+	// Détachement : retour invité.
+	if err := s.LinkAccount("tok1", 0); err != nil {
+		t.Fatal(err)
+	}
+	id, _ = s.TokenAccount("tok1")
+	if id != 0 {
+		t.Fatalf("jeton détaché devrait rendre 0, got %d", id)
+	}
+}
+
+func TestAccountUniqueness(t *testing.T) {
+	s := openTest(t)
+	id1, err := s.CreateAccount("Alice", "a@x.fr", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Même pseudo, casse différente → ErrPseudoTaken.
+	if _, err := s.CreateAccount("alice", "b@x.fr", "h"); !errors.Is(err, ErrPseudoTaken) {
+		t.Fatalf("pseudo dupliqué attendu ErrPseudoTaken, got %v", err)
+	}
+	// Même email → ErrEmailTaken.
+	if _, err := s.CreateAccount("bob", "A@x.fr", "h"); !errors.Is(err, ErrEmailTaken) {
+		t.Fatalf("email dupliqué attendu ErrEmailTaken, got %v", err)
+	}
+	taken, _ := s.PseudoTakenByOther("ALICE", 0)
+	if !taken {
+		t.Fatal("Alice devrait être pris pour un autre compte")
+	}
+	taken, _ = s.PseudoTakenByOther("alice", id1)
+	if taken {
+		t.Fatal("Alice ne devrait pas être « pris » pour son propre compte")
+	}
+	a, err := s.AccountByEmail("a@x.fr")
+	if err != nil || a.Pseudo != "Alice" {
+		t.Fatalf("AccountByEmail: %+v err=%v", a, err)
+	}
+}
+
+func TestRecordGameAndRetroattribution(t *testing.T) {
+	s := openTest(t)
+	_ = s.UpsertToken("guest")
+	g := GameRecord{
+		StartedAt: time.Now().Add(-5 * time.Minute),
+		EndedAt:   time.Now(),
+		Ranked:    true,
+		Scene:     "salon",
+		Players: []Participation{
+			{Token: "guest", Pseudo: "gg", Placement: 2, DiceLost: 5},
+			{Token: "other", Pseudo: "pp", Placement: 1, DiceLost: 0},
+		},
+	}
+	if err := s.RecordGame(g); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT COUNT(*) FROM games WHERE ranked = 1`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("games: n=%d err=%v", n, err)
+	}
+	// Conversion APRÈS la partie : le compte récupère le token, les
+	// participations indexées token restent attribuables.
+	accID, _ := s.CreateAccount("gg", "g@x.fr", "h")
+	_ = s.LinkAccount("guest", accID)
+	var tok string
+	var placement int
+	err := s.db.QueryRow(`SELECT token, placement FROM participations WHERE token = 'guest'`).Scan(&tok, &placement)
+	if err != nil || placement != 2 {
+		t.Fatalf("participation invité: %+v err=%v", placement, err)
+	}
+}
