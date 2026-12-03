@@ -3,6 +3,15 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [Unreleased] — v0.12.0 en préparation
+
+### Ajouté
+- **Écran profil & stats (§2.4)** : la modale Compte affiche les stats
+  du compte — parties, victoires, podiums, calzas, dés perdus, ELO
+  (score 1−(placement−1)/(n−1), K=32, parties classées uniquement).
+- **Rétroattribution durable** : les participations d'invité sont figées
+  sur le compte à l'inscription/connexion (elles survivaient au logout).
+
 ## [v0.11.0] — 2026-11-29
 
 ### Ajouté
