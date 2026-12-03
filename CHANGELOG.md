@@ -3,7 +3,18 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [Unreleased] — v0.13.0 en préparation
+## [Unreleased] — v0.13.1 en préparation
+
+### Corrigé
+- **Lobby scrollable** : la carte d'attente déborde (options, bots,
+  chat) — elle défile désormais au lieu de couper le bas.
+- **Pseudo du compte** : un jeton lié joue sous le pseudo du compte,
+  pas sous le nom du hello (chat affichait « Joueur »).
+- **Parties abandonnées comptées** : quand plus aucun humain n'est
+  connecté, les bots finissent la partie en simulation instantanée —
+  game_over normal + enregistrement, au lieu d'une annulation.
+
+
 
 ### Ajouté
 - **Badge de statut (§2.5)** sur le profil, selon le win rate : NOOB /
