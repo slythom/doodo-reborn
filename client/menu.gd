@@ -64,6 +64,11 @@ func _ready() -> void:
 			pseudo = "Joueur"
 		Net.hello(pseudo))
 	Net.welcome.connect(func(_t: String) -> void:
+		# Session liée à un compte : le pseudo du compte prime — le champ
+		# reflète l'identité réelle (le serveur l'impose de toute façon).
+		if not Net.account_info.is_empty():
+			_name_edit.text = String(Net.account_info.get("pseudo", ""))
+			Net.last_name = _name_edit.text
 		match _pending:
 			"create": Net.create_room()
 			"join": Net.join_room(_pending_code)
@@ -79,7 +84,11 @@ func _ready() -> void:
 	Net.room_state.connect(_on_view)
 	Net.account.connect(func(_i: Dictionary) -> void:
 		if is_instance_valid(_acct_lbl):
-			_acct_lbl.text = _acct_text())
+			_acct_lbl.text = _acct_text()
+		# Login/register : le pseudo du compte remplace le nom invité.
+		if not Net.account_info.is_empty():
+			_name_edit.text = String(Net.account_info.get("pseudo", ""))
+			Net.last_name = _name_edit.text)
 	Net.net_error.connect(func(c: String, m: String) -> void:
 		_set_status("[%s] %s" % [c, m])
 		# §2.1 : pseudo refusé — on pré-remplit le champ avec la suggestion.
