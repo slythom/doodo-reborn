@@ -3,7 +3,15 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [Unreleased] — v0.13.1 en préparation
+## [Unreleased] — v0.13.2 en préparation
+
+### Corrigé
+- **Enchères bots naturelles (#56)** : les relances n'étaient jamais
+  qu'une copie de l'enchère minimale — les bots misent désormais au
+  hasard pondéré parmi les enchères légales (faces détenues préférées,
+  pacos possibles, sortie de paco sur face variée).
+
+## [v0.13.1] — 2026-12-04
 
 ### Corrigé
 - **Lobby scrollable** : la carte d'attente déborde (options, bots,
