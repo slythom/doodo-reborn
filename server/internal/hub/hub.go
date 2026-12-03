@@ -321,11 +321,22 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 			}})
 			return nil
 		}
+		// Jeton lié à un compte : le pseudo du compte prime sur le nom
+		// du hello — sinon n'importe quelle session pourrait jouer sous
+		// un autre nom alors que le compte réserve le sien.
+		if accountID != 0 {
+			if a, err := h.store.AccountByID(accountID); err == nil {
+				name = a.Pseudo
+			}
+		}
 	}
 
 	h.mu.Lock()
 	s.name = name
 	s.accountID = accountID
+	if s.member != nil {
+		s.member.Name = name
+	}
 	h.conns[token] = c
 	h.mu.Unlock()
 

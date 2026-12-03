@@ -232,4 +232,13 @@ func TestProfile(t *testing.T) {
 	if p.Account.Pseudo != "proplayer" || p.Stats.Games != 0 || p.Stats.Elo != 1000 {
 		t.Fatalf("profil: %+v", p)
 	}
+	// Le pseudo du compte écrase le nom du hello (§2.1 : réservation).
+	c.send(t, map[string]any{"type": "hello", "name": "usurpateur"})
+	w := c.recv(t, "welcome", 3*time.Second)
+	raw, _ = json.Marshal(w.Data)
+	var wel protocol.Welcome
+	_ = json.Unmarshal(raw, &wel)
+	if wel.Name != "proplayer" {
+		t.Fatalf("le hello devrait être écrasé par le pseudo du compte: %s", wel.Name)
+	}
 }
