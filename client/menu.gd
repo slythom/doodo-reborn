@@ -7,6 +7,7 @@ var _code_edit: LineEdit
 var _status: Label
 var _home: VBoxContainer
 var _acct_lbl: Label
+var _pending_acc: Callable = Callable() # action compte différée jusqu'au welcome
 var _home_card: PanelContainer
 var _lobby: VBoxContainer
 var _lobby_card: PanelContainer
@@ -67,7 +68,13 @@ func _ready() -> void:
 			"join": Net.join_room(_pending_code)
 			"quick": Net.quick_match()
 			"browse": Net.list_rooms()
-		_pending = "")
+		_pending = ""
+		# Action compte différée (register/login avant toute connexion) —
+		# le serveur exige hello d'abord, on attend donc le welcome.
+		if _pending_acc.is_valid():
+			var cb := _pending_acc
+			_pending_acc = Callable()
+			cb.call())
 	Net.room_state.connect(_on_view)
 	Net.account.connect(func(_i: Dictionary) -> void:
 		if is_instance_valid(_acct_lbl):
@@ -756,7 +763,7 @@ func _account_modal() -> void:
 		who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		m.add_child(who)
 		var out := UI.button("SE DÉCONNECTER", "btn", true)
-		out.pressed.connect(func() -> void: Net.acc_logout())
+		out.pressed.connect(func() -> void: _acc_send(func() -> void: Net.acc_logout(), status))
 		m.add_child(out)
 	else:
 		var d := UI.label("Un compte réserve ton pseudo et garde tes stats. " \
@@ -773,11 +780,13 @@ func _account_modal() -> void:
 		m.add_child(pw)
 		var reg := UI.button("S'INSCRIRE", "primary", true)
 		reg.pressed.connect(func() -> void:
-			Net.acc_register(pe.text.strip_edges(), ee.text.strip_edges(), pw.text))
+			_acc_send(func() -> void:
+				Net.acc_register(pe.text.strip_edges(), ee.text.strip_edges(), pw.text), status))
 		m.add_child(reg)
 		var log := UI.button("SE CONNECTER", "btn", true)
 		log.pressed.connect(func() -> void:
-			Net.acc_login(ee.text.strip_edges(), pw.text))
+			_acc_send(func() -> void:
+				Net.acc_login(ee.text.strip_edges(), pw.text), status))
 		m.add_child(log)
 	m.add_child(status)
 	# Erreurs propres à la modale (bad_credentials, pseudo_taken…) +
@@ -789,6 +798,17 @@ func _account_modal() -> void:
 	m.tree_exited.connect(func() -> void:
 		Net.net_error.disconnect(err_cb)
 		Net.account.disconnect(acc_cb))
+
+# Envoie une action compte : direct si la socket est ouverte (hello part
+# au connection_opened — l'ordre sur la socket garantit la session), sinon
+# on connecte d'abord et on diffère l'action jusqu'au welcome.
+func _acc_send(action: Callable, status: Label) -> void:
+	if Net.is_open():
+		action.call()
+		return
+	status.text = "connexion…"
+	_pending_acc = action
+	Net.connect_server()
 
 # Envoie les options complètes avec un champ modifié — les clés du moteur
 # (§1.3) vivent sous options.game.
