@@ -756,7 +756,8 @@ func (r *Room) checkHumansLocked() {
 func (r *Room) simulateEndLocked() {
 	r.stopTimerLocked()
 	for i := 0; i < 10000 && r.game != nil && !r.game.Over; i++ {
-		seat, act := r.game.Turn, game.Action{}
+		seat := r.game.Turn
+		var act game.Action
 		if r.game.PendingSteal >= 0 {
 			seat = r.game.PendingSteal // vol en attente : choix auto
 			act = game.Action{Type: game.ActionSteal, Target: -1}
