@@ -305,7 +305,7 @@ func (s *Store) RecordGame(g GameRecord) error {
 	if err != nil {
 		return err
 	}
-	defer stmt.Close()
+	defer func() { _ = stmt.Close() }()
 	for _, p := range players {
 		var acc any
 		if p.AccountID != 0 {
@@ -360,7 +360,7 @@ func (s *Store) Stats(accountID int64) (Stats, error) {
 	if err != nil {
 		return st, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	elo := 1000.0
 	for rows.Next() {
 		var place, n int

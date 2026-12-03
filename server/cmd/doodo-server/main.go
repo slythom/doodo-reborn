@@ -37,7 +37,7 @@ func main() {
 			slog.Error("store open", "path", dbPath, "err", err)
 			os.Exit(1)
 		}
-		defer st.Close()
+		defer func() { _ = st.Close() }()
 		slog.Info("store", "path", dbPath)
 	}
 	h := hub.New(st)
