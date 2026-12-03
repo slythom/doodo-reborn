@@ -812,3 +812,36 @@ func TestCalzoneStealThroughRoom(t *testing.T) {
 	}
 	clk.fire(500)
 }
+
+// Partie abandonnée (§1.4) : plus aucun humain connecté → après la grâce
+// de reconnexion, les bots finissent en mémoire → game_over → OnEnd.
+func TestAbandonedGameSimulated(t *testing.T) {
+	r, clk, _ := newRoom(t)
+	for i := 0; i < 3; i++ {
+		if _, err := r.AddBot("u1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	var recs []EndRecord
+	r.OnEnd = func(rec EndRecord) { recs = append(recs, rec) }
+
+	r.Disconnected("u1")
+	clk.fire(1000) // grâce + simulation synchrone du reste de partie
+
+	if r.State != "finished" {
+		t.Fatalf("state=%s, want finished", r.State)
+	}
+	if len(recs) != 1 {
+		t.Fatalf("OnEnd appelé %d fois, want 1", len(recs))
+	}
+	rec := recs[0]
+	if rec.Seats != 4 || len(rec.Players) != 1 || rec.Players[0].Token != "u1" {
+		t.Fatalf("record: seats=%d players=%+v", rec.Seats, rec.Players)
+	}
+	if rec.Players[0].Placement < 1 || rec.Players[0].Placement > 4 {
+		t.Fatalf("placement hors bornes: %d", rec.Players[0].Placement)
+	}
+}

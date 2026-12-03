@@ -38,9 +38,9 @@ var (
 )
 
 const (
-	DisconnectGrace = 60 * time.Second // §4.2 : délai de reconnexion
-	CancelDelay     = 2 * time.Minute  // §1.4 : annulation si plus aucun humain
-	resolutionGrace = 4 * time.Second  // marge du timer pendant la phase de révélation
+	DisconnectGrace = 60 * time.Second // §4.2 : délai de reconnexion — réutilisé
+	// comme grâce avant simulation quand plus aucun humain n'est connecté
+	resolutionGrace = 4 * time.Second // marge du timer pendant la phase de révélation
 )
 
 type EmitFunc func(to []string, env protocol.Envelope)
@@ -78,7 +78,7 @@ type Room struct {
 
 	timer     interface{ Stop() bool }
 	timerGen  int
-	cancelTmr interface{ Stop() bool }
+	abandonTmr interface{ Stop() bool }
 	botSeq    int
 	// Échéance du timer de tour armé (humain uniquement) — exposée en
 	// durée résiduelle dans la vue pour la jauge client (#22).
@@ -725,27 +725,52 @@ func (r *Room) humanCountLocked() int {
 	return n
 }
 
-// checkHumansLocked met la partie en pause si plus aucun humain n'est
-// connecté, et programme l'annulation à 2 min (§1.4).
+// checkHumansLocked : plus aucun humain connecté → la grâce de
+// reconnexion s'écoule (§4.2), puis le reste de la partie est simulé
+// d'un coup (bots seuls) : elle atteint game_over, compte au classement
+// et la salle peut fermer. Un humain de retour annule le tout.
 func (r *Room) checkHumansLocked() {
 	if r.State != "playing" {
 		return
 	}
 	if r.humanCountLocked() == 0 {
-		if r.cancelTmr == nil {
-			r.stopTimerLocked() // pause : plus de timer de tour
-			r.cancelTmr = r.newTimer(CancelDelay, func() {
+		if r.abandonTmr == nil {
+			r.abandonTmr = r.newTimer(DisconnectGrace, func() {
 				r.mu.Lock()
 				defer r.mu.Unlock()
 				if r.humanCountLocked() == 0 && r.State == "playing" {
-					r.State = "cancelled"
-					r.emitLocked(nil, protocol.Envelope{Type: "notice", Data: protocol.Notice{Kind: "room_closed"}})
+					r.simulateEndLocked()
 				}
 			})
 		}
-	} else if r.cancelTmr != nil {
-		r.cancelTmr.Stop()
-		r.cancelTmr = nil
+	} else if r.abandonTmr != nil {
+		r.abandonTmr.Stop()
+		r.abandonTmr = nil
+	}
+}
+
+// simulateEndLocked résout le reste de la partie en mémoire, sans timers :
+// le botAI joue chaque siège restant (humains partis compris) jusqu'au
+// game_over → OnEnd enregistre la partie normalement. Garde-fou : si le
+// moteur se bloque, la partie est annulée plutôt que boucler.
+func (r *Room) simulateEndLocked() {
+	r.stopTimerLocked()
+	for i := 0; i < 10000 && r.game != nil && !r.game.Over; i++ {
+		seat, act := r.game.Turn, game.Action{}
+		if r.game.PendingSteal >= 0 {
+			seat = r.game.PendingSteal // vol en attente : choix auto
+			act = game.Action{Type: game.ActionSteal, Target: -1}
+		} else {
+			act = r.botAI.Decide(r.game, seat)
+		}
+		evs, err := r.game.Apply(seat, act)
+		if err != nil {
+			break
+		}
+		r.afterGameEventsLocked(evs) // stats sièges + game_over → OnEnd
+	}
+	if r.game != nil && !r.game.Over {
+		r.State = "cancelled"
 	}
 }
 
