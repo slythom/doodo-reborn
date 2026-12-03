@@ -111,8 +111,10 @@ type Welcome struct {
 
 // AccountInfo est l'identité compte exposée au client (§2.2).
 type AccountInfo struct {
+	ID     int64  `json:"id,omitempty"` // sert à l'URL d'avatar /avatars/{id}.png
 	Pseudo string `json:"pseudo"`
 	Email  string `json:"email"`
+	Avatar bool   `json:"avatar,omitempty"`
 }
 
 // StatsInfo : agrégats du profil (§2.4) — parties classées et autres.

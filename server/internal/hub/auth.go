@@ -117,7 +117,7 @@ func (h *Hub) register(c *conn, s *session, m protocol.ClientMsg) {
 	}
 	h.mu.Unlock()
 	slog.Info("compte créé", "pseudo", pseudo)
-	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{Pseudo: pseudo, Email: email}})
+	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{ID: id, Pseudo: pseudo, Email: email}})
 }
 
 // login : rattache le jeton au compte existant — les participations
@@ -151,7 +151,7 @@ func (h *Hub) login(c *conn, s *session, m protocol.ClientMsg) {
 	}
 	h.mu.Unlock()
 	slog.Info("login", "pseudo", a.Pseudo)
-	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{Pseudo: a.Pseudo, Email: a.Email}})
+	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar}})
 }
 
 // logout : détache le jeton du compte — la session redevient invitée.
@@ -192,7 +192,7 @@ func (h *Hub) profile(c *conn, s *session) {
 		return
 	}
 	h.deliver(c, protocol.Envelope{Type: "profile", Data: protocol.ProfileInfo{
-		Account: protocol.AccountInfo{Pseudo: a.Pseudo, Email: a.Email},
+		Account: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar},
 		Stats: protocol.StatsInfo{
 			Games: st.Games, Wins: st.Wins, Podiums: st.Podiums,
 			DiceLost: st.DiceLost, Calzas: st.Calzas, Elo: st.Elo,

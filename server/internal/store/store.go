@@ -31,6 +31,7 @@ type Account struct {
 	Email     string
 	PassHash  string
 	Admin     bool
+	HasAvatar bool
 	CreatedAt time.Time
 }
 
@@ -146,6 +147,17 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migration v2: %w", err)
 		}
 	}
+	if v < 3 {
+		// v3 : avatar PNG 128×128 en blob — l'upload normalise toujours
+		// vers PNG, le stockage reste dans le fichier unique (backup
+		// trivial, pas de répertoire à gérer).
+		if _, err := s.db.Exec(`
+			ALTER TABLE accounts ADD COLUMN avatar BLOB;
+			PRAGMA user_version = 3;
+		`); err != nil {
+			return fmt.Errorf("migration v3: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -219,8 +231,8 @@ func (s *Store) AccountByEmail(email string) (*Account, error) {
 	a := &Account{}
 	var admin, created int64
 	err := s.db.QueryRow(
-		`SELECT id, pseudo, email, pass_hash, admin, created_at FROM accounts WHERE email = ?`,
-		email).Scan(&a.ID, &a.Pseudo, &a.Email, &a.PassHash, &admin, &created)
+		`SELECT id, pseudo, email, pass_hash, admin, avatar IS NOT NULL, created_at FROM accounts WHERE email = ?`,
+		email).Scan(&a.ID, &a.Pseudo, &a.Email, &a.PassHash, &admin, &a.HasAvatar, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoAccount
 	}
@@ -236,8 +248,8 @@ func (s *Store) AccountByID(id int64) (*Account, error) {
 	a := &Account{ID: id}
 	var admin, created int64
 	err := s.db.QueryRow(
-		`SELECT pseudo, email, pass_hash, admin, created_at FROM accounts WHERE id = ?`,
-		id).Scan(&a.Pseudo, &a.Email, &a.PassHash, &admin, &created)
+		`SELECT pseudo, email, pass_hash, admin, avatar IS NOT NULL, created_at FROM accounts WHERE id = ?`,
+		id).Scan(&a.Pseudo, &a.Email, &a.PassHash, &admin, &a.HasAvatar, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoAccount
 	}
@@ -246,6 +258,26 @@ func (s *Store) AccountByID(id int64) (*Account, error) {
 	}
 	a.Admin, a.CreatedAt = admin != 0, time.Unix(created, 0)
 	return a, nil
+}
+
+// SetAvatar remplace l'avatar du compte (PNG 128×128 normalisé par le
+// handler HTTP — le store se contente de persister le blob).
+func (s *Store) SetAvatar(accountID int64, png []byte) error {
+	_, err := s.db.Exec(`UPDATE accounts SET avatar = ? WHERE id = ?`, png, accountID)
+	return err
+}
+
+// Avatar retourne le blob PNG du compte (nil = pas d'avatar).
+func (s *Store) Avatar(accountID int64) ([]byte, error) {
+	var b []byte
+	err := s.db.QueryRow(`SELECT avatar FROM accounts WHERE id = ?`, accountID).Scan(&b)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNoAccount
+	}
+	if err != nil {
+		return nil, err
+	}
+	return b, nil
 }
 
 // PseudoTakenByOther : le pseudo est-il réservé par un AUTRE compte

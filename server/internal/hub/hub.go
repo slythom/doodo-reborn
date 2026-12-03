@@ -77,6 +77,8 @@ func New(s *store.Store) *Hub {
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", h.serveWS)
+	mux.HandleFunc("POST /avatar", h.avatarUpload)
+	mux.HandleFunc("GET /avatars/{id}", h.avatarServe)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
@@ -347,7 +349,7 @@ func (h *Hub) welcomeFor(s *session) protocol.Welcome {
 	w := protocol.Welcome{Token: s.token, Name: s.name, Proto: protocol.ProtoVersion}
 	if s.accountID != 0 && h.store != nil {
 		if a, err := h.store.AccountByID(s.accountID); err == nil {
-			w.Account = &protocol.AccountInfo{Pseudo: a.Pseudo, Email: a.Email}
+			w.Account = &protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar}
 		}
 	}
 	return w
