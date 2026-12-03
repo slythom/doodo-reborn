@@ -140,7 +140,9 @@ func _on_packet(txt: String) -> void:
 			account_info = UI.obj(data.get("account"))
 			welcome.emit(token)
 		"account":
-			account_info = data
+			# Logout = AccountInfo vide ({pseudo:"",email:""}) — un dict
+			# non vide ferait croire à une session compte (branche « connecté »).
+			account_info = data if data.get("pseudo", "") != "" else {}
 			account.emit(data)
 		"profile":
 			profile.emit(data)
