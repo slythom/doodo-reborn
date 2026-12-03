@@ -218,6 +218,8 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		h.login(c, s, m)
 	case "logout":
 		h.logout(c, s)
+	case "profile":
+		h.profile(c, s)
 	case "leave":
 		h.leave(s)
 	case "hello":
@@ -627,6 +629,7 @@ func (h *Hub) persistGame(rec room.EndRecord) {
 			EndedAt:   rec.EndedAt,
 			Ranked:    rec.Ranked,
 			Scene:     rec.Scene,
+			Seats:     rec.Seats,
 		}
 		for _, p := range rec.Players {
 			g.Players = append(g.Players, store.Participation{

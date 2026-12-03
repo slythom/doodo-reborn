@@ -106,3 +106,44 @@ func TestRecordGameAndRetroattribution(t *testing.T) {
 		t.Fatalf("participation invité: %+v err=%v", placement, err)
 	}
 }
+
+// Stats : agrégats + ELO (K=32, score=part de sièges battus) + claim
+// qui fige l'attribution au-delà du logout.
+func TestStatsAndClaim(t *testing.T) {
+	s := openTest(t)
+	_ = s.UpsertToken("guest")
+	// Deux parties classées à 4 sièges : 1ʳᵉ (score 1.0 → +16) puis
+	// 4ᵉ (score 0 → −16) → ELO retourne à 1000.
+	for i, pl := range []int{1, 4} {
+		g := GameRecord{StartedAt: time.Now(), EndedAt: time.Now(),
+			Ranked: true, Seats: 4,
+			Players: []Participation{{Token: "guest", Pseudo: "gg", Placement: pl}}}
+		g.StartedAt = g.StartedAt.Add(-time.Duration(i) * time.Minute)
+		if err := s.RecordGame(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Une non classée ne doit pas peser sur l'ELO mais compter en parties.
+	if err := s.RecordGame(GameRecord{StartedAt: time.Now(), EndedAt: time.Now(),
+		Ranked: false, Seats: 4,
+		Players: []Participation{{Token: "guest", Pseudo: "gg", Placement: 1}}}); err != nil {
+		t.Fatal(err)
+	}
+	accID, _ := s.CreateAccount("gg", "g@x.fr", "h")
+	_ = s.LinkAccount("guest", accID)
+	if err := s.ClaimParticipations("guest", accID); err != nil {
+		t.Fatal(err)
+	}
+	// Logout : le lien token→compte disparaît — le claim fige le compte.
+	_ = s.LinkAccount("guest", 0)
+	st, err := s.Stats(accID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Games != 3 || st.Wins != 2 || st.Podiums != 2 {
+		t.Fatalf("stats: %+v", st)
+	}
+	if st.Elo != 1000 {
+		t.Fatalf("elo attendu 1000 (+16−16, non classée ignorée), got %d", st.Elo)
+	}
+}

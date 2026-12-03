@@ -115,6 +115,22 @@ type AccountInfo struct {
 	Email  string `json:"email"`
 }
 
+// StatsInfo : agrégats du profil (§2.4) — parties classées et autres.
+type StatsInfo struct {
+	Games    int `json:"games"`
+	Wins     int `json:"wins"`
+	Podiums  int `json:"podiums"`
+	DiceLost int `json:"dice_lost"`
+	Calzas   int `json:"calzas"`
+	Elo      int `json:"elo"`
+}
+
+// ProfileInfo : réponse au message "profile" — compte + stats.
+type ProfileInfo struct {
+	Account AccountInfo `json:"account"`
+	Stats   StatsInfo   `json:"stats"`
+}
+
 type Error struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`

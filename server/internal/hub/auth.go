@@ -106,6 +106,9 @@ func (h *Hub) register(c *conn, s *session, m protocol.ClientMsg) {
 	if err := h.store.LinkAccount(s.token, id); err != nil {
 		slog.Error("link account", "err", err)
 	}
+	if err := h.store.ClaimParticipations(s.token, id); err != nil {
+		slog.Error("claim participations", "err", err)
+	}
 	h.mu.Lock()
 	s.accountID = id
 	s.name = pseudo
@@ -137,6 +140,9 @@ func (h *Hub) login(c *conn, s *session, m protocol.ClientMsg) {
 	if err := h.store.LinkAccount(s.token, a.ID); err != nil {
 		slog.Error("link account", "err", err)
 	}
+	if err := h.store.ClaimParticipations(s.token, a.ID); err != nil {
+		slog.Error("claim participations", "err", err)
+	}
 	h.mu.Lock()
 	s.accountID = a.ID
 	s.name = a.Pseudo
@@ -159,6 +165,39 @@ func (h *Hub) logout(c *conn, s *session) {
 	s.accountID = 0
 	h.mu.Unlock()
 	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{}})
+}
+
+// profile : compte + stats agrégées (écran profil du client, §2.4).
+func (h *Hub) profile(c *conn, s *session) {
+	if h.store == nil {
+		h.sendErr(c, "no_store", "comptes indisponibles sur ce serveur")
+		return
+	}
+	h.mu.Lock()
+	aid := s.accountID
+	h.mu.Unlock()
+	if aid == 0 {
+		h.sendErr(c, "guest", "profil réservé aux comptes")
+		return
+	}
+	a, err := h.store.AccountByID(aid)
+	if err != nil {
+		h.sendErr(c, "no_account", "compte introuvable")
+		return
+	}
+	st, err := h.store.Stats(aid)
+	if err != nil {
+		slog.Error("stats", "err", err)
+		h.sendErr(c, "store_err", "stats indisponibles")
+		return
+	}
+	h.deliver(c, protocol.Envelope{Type: "profile", Data: protocol.ProfileInfo{
+		Account: protocol.AccountInfo{Pseudo: a.Pseudo, Email: a.Email},
+		Stats: protocol.StatsInfo{
+			Games: st.Games, Wins: st.Wins, Podiums: st.Podiums,
+			DiceLost: st.DiceLost, Calzas: st.Calzas, Elo: st.Elo,
+		},
+	}})
 }
 
 // ---- argon2id (format PHC : $argon2id$v=19$m=..,t=..,p=..$salt$hash) ----

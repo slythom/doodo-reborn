@@ -51,7 +51,18 @@ type GameRecord struct {
 	EndedAt   time.Time
 	Ranked    bool // false = partie non classée (mode dieu, règle ranked_safe:false)
 	Scene     string
+	Seats     int // sièges en jeu (humains + bots) — base du score ELO
 	Players   []Participation
+}
+
+// Stats : agrégats d'un compte (écran profil, §2.4).
+type Stats struct {
+	Games    int
+	Wins     int
+	Podiums  int // placement ≤ 3
+	DiceLost int
+	Calzas   int
+	Elo      int // 1000 + Σ 32·(score−0.5), score = 1−(placement−1)/(n−1)
 }
 
 type Store struct {
@@ -123,6 +134,16 @@ func (s *Store) migrate() error {
 			PRAGMA user_version = 1;
 		`); err != nil {
 			return fmt.Errorf("migration v1: %w", err)
+		}
+	}
+	if v < 2 {
+		// v2 : games.players = nb de sièges (humains + bots) — base du
+		// score ELO ; 0 pour les parties enregistrées avant la v2.
+		if _, err := s.db.Exec(`
+			ALTER TABLE games ADD COLUMN players INTEGER NOT NULL DEFAULT 0;
+			PRAGMA user_version = 2;
+		`); err != nil {
+			return fmt.Errorf("migration v2: %w", err)
 		}
 	}
 	return nil
@@ -269,8 +290,8 @@ func (s *Store) RecordGame(g GameRecord) error {
 		ranked = 1
 	}
 	res, err := tx.Exec(
-		`INSERT INTO games (started_at, ended_at, ranked, scene) VALUES (?, ?, ?, ?)`,
-		g.StartedAt.Unix(), g.EndedAt.Unix(), ranked, g.Scene)
+		`INSERT INTO games (started_at, ended_at, ranked, scene, players) VALUES (?, ?, ?, ?, ?)`,
+		g.StartedAt.Unix(), g.EndedAt.Unix(), ranked, g.Scene, g.Seats)
 	if err != nil {
 		return err
 	}
@@ -295,6 +316,65 @@ func (s *Store) RecordGame(g GameRecord) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// ClaimParticipations fige la rétroattribution : les participations
+// d'invité du jeton passent au compte — sans ça elles redeviendraient
+// orphelines au logout (le lien token→compte disparaît).
+func (s *Store) ClaimParticipations(token string, accountID int64) error {
+	_, err := s.db.Exec(
+		`UPDATE participations SET account_id = ? WHERE token = ? AND account_id IS NULL`,
+		accountID, token)
+	return err
+}
+
+// Stats agrège l'historique d'un compte : les participations sont
+// attribuées soit par account_id figé (claim), soit par le lien
+// actuel token→compte (invité pas encore converti n'a pas de stats —
+// cette fonction n'est appelée que pour un compte).
+func (s *Store) Stats(accountID int64) (Stats, error) {
+	var st Stats
+	err := s.db.QueryRow(`
+		SELECT COUNT(*),
+		       COALESCE(SUM(CASE WHEN p.placement = 1 THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(CASE WHEN p.placement <= 3 THEN 1 ELSE 0 END), 0),
+		       COALESCE(SUM(p.dice_lost), 0),
+		       COALESCE(SUM(p.calzas), 0)
+		FROM participations p
+		WHERE p.account_id = ?
+		   OR p.token IN (SELECT token FROM auth_tokens WHERE account_id = ?)`,
+		accountID, accountID).
+		Scan(&st.Games, &st.Wins, &st.Podiums, &st.DiceLost, &st.Calzas)
+	if err != nil {
+		return st, err
+	}
+	// ELO : K=32, score = part de sièges battus — 1ʳᵉ/6 = 1.0, 6ᵉ/6 = 0.
+	// Seules les parties classées comptent. n<2 = ignoré (donnée v1).
+	rows, err := s.db.Query(`
+		SELECT p.placement, g.players
+		FROM participations p JOIN games g ON g.id = p.game_id
+		WHERE g.ranked = 1 AND g.players >= 2
+		  AND (p.account_id = ?
+		   OR p.token IN (SELECT token FROM auth_tokens WHERE account_id = ?))`,
+		accountID, accountID)
+	if err != nil {
+		return st, err
+	}
+	defer rows.Close()
+	elo := 1000.0
+	for rows.Next() {
+		var place, n int
+		if err := rows.Scan(&place, &n); err != nil {
+			return st, err
+		}
+		score := 1.0 - float64(place-1)/float64(n-1)
+		elo += 32 * (score - 0.5)
+	}
+	if err := rows.Err(); err != nil {
+		return st, err
+	}
+	st.Elo = int(elo + 0.5)
+	return st, nil
 }
 
 // isUniqueViolation détecte une contrainte UNIQUE sqlite sur un index

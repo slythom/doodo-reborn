@@ -107,6 +107,7 @@ type EndRecord struct {
 	EndedAt   time.Time
 	Ranked    bool // false = non classée (mode dieu, règle ranked_safe:false)
 	Scene     string
+	Seats     int // sièges en jeu (humains + bots) — base du score ELO
 	Players   []Participation
 }
 
@@ -420,6 +421,7 @@ func (r *Room) endRecordLocked() EndRecord {
 		EndedAt:   time.Now(),
 		Ranked:    !r.Opts.GodMode && r.game.Rules().RankedSafe(),
 		Scene:     r.Opts.Scene,
+		Seats:     len(r.ranking),
 	}
 	place := map[int]int{}
 	for i, seat := range r.ranking {

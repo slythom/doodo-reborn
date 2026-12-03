@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -192,4 +193,43 @@ func TestGamePersisted(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("aucune participation persistée")
+}
+
+// TestProfile : le message "profile" renvoie compte + stats ; refusé
+// pour un invité.
+func TestProfile(t *testing.T) {
+	st := openStore(t)
+	h := New(st)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	// Invité → refus.
+	g := dial(t, wsURL)
+	defer g.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, g, "guest")
+	g.send(t, map[string]any{"type": "profile"})
+	env := g.recv(t, "error", 3*time.Second)
+	raw, _ := json.Marshal(env.Data)
+	if !strings.Contains(string(raw), "guest") {
+		t.Fatalf("invité devrait être refusé: %s", raw)
+	}
+
+	// Compte → compte + stats (0 parties).
+	c := dial(t, wsURL)
+	defer c.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, c, "player")
+	c.send(t, map[string]any{"type": "register", "name": "proplayer",
+		"email": "pro@x.fr", "pass": "motdepasse8"})
+	c.recv(t, "account", 3*time.Second)
+	c.send(t, map[string]any{"type": "profile"})
+	env = c.recv(t, "profile", 3*time.Second)
+	raw, _ = json.Marshal(env.Data)
+	var p protocol.ProfileInfo
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Account.Pseudo != "proplayer" || p.Stats.Games != 0 || p.Stats.Elo != 1000 {
+		t.Fatalf("profil: %+v", p)
+	}
 }
