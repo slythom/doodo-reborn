@@ -758,10 +758,24 @@ func _account_modal() -> void:
 	m.add_child(UI.pix_label("COMPTE", 13, UI.BLUE))
 	var status := UI.label("", 16, UI.RED_DK)
 	if not Net.account_info.is_empty():
-		var who := UI.label("Connecté : %s\n%s" % [
+		var who := UI.label("%s\n%s" % [
 			Net.account_info.get("pseudo", "?"), Net.account_info.get("email", "")], 20, UI.INK, 600)
 		who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		m.add_child(who)
+		var stats := UI.label("stats…", 18, UI.DIM, 600)
+		stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		m.add_child(stats)
+		var prof_cb := func(info: Dictionary) -> void:
+			var s: Dictionary = info.get("stats", {})
+			var g: int = s.get("games", 0)
+			var w: int = s.get("wins", 0)
+			stats.text = "ELO %d\n%d parties · %d victoires (%.0f%%) · %d podiums\n%d calzas · %d dés perdus" % [
+				s.get("elo", 1000), g, w, 100.0 * w / maxi(g, 1),
+				s.get("podiums", 0), s.get("calzas", 0), s.get("dice_lost", 0)]
+			stats.add_theme_color_override("font_color", UI.INK)
+		Net.profile.connect(prof_cb)
+		m.tree_exited.connect(func() -> void: Net.profile.disconnect(prof_cb))
+		_acc_send(func() -> void: Net.acc_profile(), status)
 		var out := UI.button("SE DÉCONNECTER", "btn", true)
 		out.pressed.connect(func() -> void: _acc_send(func() -> void: Net.acc_logout(), status))
 		m.add_child(out)
