@@ -10,6 +10,7 @@ var _acct_lbl: Label
 var _pending_acc: Callable = Callable() # action compte différée jusqu'au welcome
 var _home_card: PanelContainer
 var _lobby: VBoxContainer
+var _lobby_wrap: ScrollContainer
 var _lobby_card: PanelContainer
 var _room_lbl: Label
 var _code_lbl: Label
@@ -447,17 +448,20 @@ func _build_ui() -> void:
 	# Ancrée en haut, PAS centrée : quand la liste des bots grandit, la carte
 	# pousse vers le bas — « Ajouter un bot » reste fixe sous le doigt.
 	# Scrollable (options #54 + bots + chat dépassaient le bas de l'écran).
-	var lobby_wrap := ScrollContainer.new()
-	lobby_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
-	lobby_wrap.offset_top = 120
-	lobby_wrap.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(lobby_wrap)
+	_lobby_wrap = ScrollContainer.new()
+	_lobby_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_lobby_wrap.offset_top = 120
+	_lobby_wrap.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	# FULL_RECT + MOUSE_FILTER_STOP : invisible = obligatoire, sinon il
+	# intercepte toutes les touches de l'écran d'accueil en dessous.
+	_lobby_wrap.visible = false
+	add_child(_lobby_wrap)
 
 	_lobby = VBoxContainer.new()
 	_lobby.visible = false
 	_lobby.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lobby.add_theme_constant_override("separation", 18)
-	lobby_wrap.add_child(_lobby)
+	_lobby_wrap.add_child(_lobby)
 
 	_lobby_card = UI.panel()
 	_lobby_card.custom_minimum_size.x = _card_w()
@@ -607,6 +611,7 @@ func _build_ui() -> void:
 	_leave_btn.pressed.connect(func() -> void:
 		Net.leave()
 		_lobby.visible = false
+		_lobby_wrap.visible = false
 		_home.visible = true)
 	lv.add_child(_leave_btn)
 
@@ -1187,6 +1192,7 @@ func _on_view(v: Dictionary) -> void:
 	if v.get("state") == "playing":
 		_home.visible = false
 		_lobby.visible = false
+		_lobby_wrap.visible = false
 		_browse.visible = false
 		get_tree().call_deferred("change_scene_to_file", "res://main.tscn")
 		return
@@ -1196,6 +1202,7 @@ func _on_view(v: Dictionary) -> void:
 	_browse.visible = false
 	var entering := not _lobby.visible
 	_lobby.visible = true
+	_lobby_wrap.visible = true
 	UI.pop_in(_lobby_card)
 	if entering:
 		for c in _chat_log.get_children():
@@ -1305,11 +1312,13 @@ func _on_notice(d: Dictionary) -> void:
 		"kicked":
 			_set_status("Tu as été expulsé de la table")
 			_lobby.visible = false
+			_lobby_wrap.visible = false
 			_browse.visible = false
 			_home.visible = true
 		"room_closed":
 			_set_status("La salle a été fermée")
 			_lobby.visible = false
+			_lobby_wrap.visible = false
 			_browse.visible = false
 			_home.visible = true
 		"chat":
