@@ -3,7 +3,17 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [Unreleased] — v0.12.0 en préparation
+## [Unreleased] — v0.13.0 en préparation
+
+### Ajouté
+- **Badge de statut (§2.5)** sur le profil, selon le win rate : NOOB /
+  PAS OUF / OK / BIEN ! / ARCHI PROPRE / CHAUD PATATE / ELITE /
+  GOBELET D'OR / TRICHEUR ÉHONTÉ.
+- **Avatar** : upload depuis la galerie (sélecteur natif Android),
+  normalisé PNG 128×128 côté serveur (`POST /avatar` auth Bearer,
+  `GET /avatars/{id}.png` public, blob en base — migration v3).
+
+## [v0.12.0] — 2026-12-03
 
 ### Ajouté
 - **Écran profil & stats (§2.4)** : la modale Compte affiche les stats
