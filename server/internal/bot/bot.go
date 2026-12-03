@@ -40,7 +40,7 @@ func (b *Normal) Decide(g *game.Game, seat int) game.Action {
 	known := countMatch(me.Dice, cur.Value, jokers)
 	need := cur.Quantity - known
 	if need <= 0 {
-		return b.raise(g) // l'enchère est certaine, on poursuit
+		return b.raise(g, seat) // l'enchère est certaine, on poursuit
 	}
 	unknown := totalDice(g) - len(me.Dice)
 	if need > unknown {
@@ -53,7 +53,7 @@ func (b *Normal) Decide(g *game.Game, seat int) game.Action {
 	case g.Opts.CalzaEnabled && binomEq(unknown, p, need) > calzaMinProb && b.rng.Float64() < 0.4:
 		return game.Action{Type: game.ActionCalza}
 	default:
-		return b.raise(g)
+		return b.raise(g, seat)
 	}
 }
 
@@ -85,17 +85,68 @@ func (b *Normal) opening(g *game.Game, seat int) game.Bid {
 	return game.Bid{Quantity: q, Value: v}
 }
 
-// raise produit une surenchère : minimale le plus souvent, parfois un cran
-// au-dessus (bluff léger).
-func (b *Normal) raise(g *game.Game) game.Action {
-	bid := g.MinBid()
-	if b.rng.Float64() < bluffChance {
-		bolder := game.Bid{Quantity: bid.Quantity + 1, Value: bid.Value}
-		if g.LegalBid(bolder) {
-			bid = bolder
+// raise produit une surenchère « naturelle » (#56) : tirage pondéré parmi
+// les enchères légales — faces détenues préférées (ses pacos comptent si
+// jokers), face différente possible à même quantité, passage aux pacos
+// quand ça arrange, face libre au retour des pacos, bluff occasionnel.
+func (b *Normal) raise(g *game.Game, seat int) game.Action {
+	me := g.Players[seat]
+	c := g.Current
+	jokers := g.Opts.PacoJoker && !g.Palifico
+	counts := [7]int{}
+	for _, d := range me.Dice {
+		counts[d]++
+	}
+	// held : dés qui « soutiennent » la face v (jokers compris).
+	held := func(v int) int {
+		if jokers && v != game.Paco {
+			return counts[v] + counts[game.Paco]
+		}
+		return counts[v]
+	}
+
+	var bids []game.Bid
+	var ws []float64
+	add := func(q, v int, w float64) {
+		bd := game.Bid{Quantity: q, Value: v}
+		if w > 0 && g.LegalBid(bd) {
+			bids, ws = append(bids, bd), append(ws, w)
 		}
 	}
-	return game.Action{Type: game.ActionBid, Bid: bid}
+	if c.Value == game.Paco {
+		// Retour aux faces : 2q+1 minimum, face libre — les siennes d'abord.
+		for v := 2; v <= 6; v++ {
+			add(2*c.Quantity+1, v, 0.4+0.9*float64(held(v)))
+		}
+	} else {
+		// Passage aux pacos : d'autant plus tentant qu'on en détient.
+		add((c.Quantity+1)/2, game.Paco, 0.6+1.8*float64(counts[game.Paco]))
+		// Relances classiques : q+1 n'importe quelle face, ou même q sur
+		// face supérieure — pondérées par les dés détenus.
+		for v := 2; v <= 6; v++ {
+			add(c.Quantity+1, v, 0.5+0.7*float64(held(v)))
+			add(c.Quantity, v, 0.2+0.7*float64(held(v)))
+		}
+	}
+	// Bluff : un cran au-dessus du plancher, occasionnel.
+	min := g.MinBid()
+	if b.rng.Float64() < bluffChance {
+		add(min.Quantity+1, min.Value, 1.6)
+	}
+	if len(bids) == 0 {
+		return game.Action{Type: game.ActionBid, Bid: min}
+	}
+	sum := 0.0
+	for _, w := range ws {
+		sum += w
+	}
+	pick := b.rng.Float64() * sum
+	for i, w := range ws {
+		if pick -= w; pick <= 0 {
+			return game.Action{Type: game.ActionBid, Bid: bids[i]}
+		}
+	}
+	return game.Action{Type: game.ActionBid, Bid: bids[len(bids)-1]}
 }
 
 func totalDice(g *game.Game) int {
