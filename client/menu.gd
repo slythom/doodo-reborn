@@ -762,6 +762,16 @@ func _account_modal() -> void:
 			Net.account_info.get("pseudo", "?"), Net.account_info.get("email", "")], 20, UI.INK, 600)
 		who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		m.add_child(who)
+		var av := TextureRect.new()
+		av.custom_minimum_size = Vector2(128, 128)
+		av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		var av_wrap := CenterContainer.new()
+		av_wrap.add_child(av)
+		m.add_child(av_wrap)
+		var badge := UI.label("", 16, UI.DIM, 700)
+		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		m.add_child(badge)
 		var stats := UI.label("stats…", 18, UI.DIM, 600)
 		stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		m.add_child(stats)
@@ -769,13 +779,29 @@ func _account_modal() -> void:
 			var s: Dictionary = info.get("stats", {})
 			var g: int = s.get("games", 0)
 			var w: int = s.get("wins", 0)
+			var b := _wr_badge(g, w)
+			badge.text = "— %s —" % b.label
+			badge.add_theme_color_override("font_color", b.color)
 			stats.text = "ELO %d\n%d parties · %d victoires (%.0f%%) · %d podiums\n%d calzas · %d dés perdus" % [
 				s.get("elo", 1000), g, w, 100.0 * w / maxi(g, 1),
 				s.get("podiums", 0), s.get("calzas", 0), s.get("dice_lost", 0)]
 			stats.add_theme_color_override("font_color", UI.INK)
+			var acct: Dictionary = info.get("account", {})
+			if acct.get("avatar", false):
+				Net.account_info["avatar"] = true
+				Net.account_info["id"] = int(acct.get("id", 0))
+				_fetch_avatar(av, int(acct.get("id", 0)))
 		Net.profile.connect(prof_cb)
 		m.tree_exited.connect(func() -> void: Net.profile.disconnect(prof_cb))
 		_acc_send(func() -> void: Net.acc_profile(), status)
+		if Net.account_info.get("avatar", false):
+			_fetch_avatar(av, int(Net.account_info.get("id", 0)))
+		var av_btn := UI.button("CHANGER D'AVATAR", "btn", true)
+		av_btn.pressed.connect(func() -> void:
+			_pick_avatar(status, func() -> void:
+				Net.account_info["avatar"] = true
+				_fetch_avatar(av, int(Net.account_info.get("id", 0)))))
+		m.add_child(av_btn)
 		var out := UI.button("SE DÉCONNECTER", "btn", true)
 		out.pressed.connect(func() -> void: _acc_send(func() -> void: Net.acc_logout(), status))
 		m.add_child(out)
@@ -823,6 +849,89 @@ func _acc_send(action: Callable, status: Label) -> void:
 	status.text = "connexion…"
 	_pending_acc = action
 	Net.connect_server()
+
+# Badge de statut selon le win rate — paliers dégressifs, le premier
+# atteint gagne (§2.5).
+func _wr_badge(games: int, wins: int) -> Dictionary:
+	if games <= 0:
+		return {"label": "NOUVEAU", "color": UI.DIM}
+	var wr := 100.0 * wins / games
+	for t in [
+		[90.0, "TRICHEUR ÉHONTÉ", UI.RED],
+		[80.0, "GOBELET D'OR", Color("#D4A017")],
+		[70.0, "ELITE", Color("#8E5BB5")],
+		[60.0, "CHAUD PATATE", UI.ORANGE],
+		[50.0, "ARCHI PROPRE", UI.GREEN],
+		[40.0, "BIEN !", UI.BLUE],
+		[30.0, "OK", UI.BLUE_DK],
+		[20.0, "PAS OUF", UI.DIM],
+	]:
+		if wr >= t[0]:
+			return {"label": t[1], "color": t[2]}
+	return {"label": "NOOB", "color": UI.DIM}
+
+# _fetch_avatar : GET /avatars/{id}.png → texture (cache-bust ?t= pour
+# voir le nouvel avatar après upload).
+func _fetch_avatar(tr: TextureRect, account_id: int) -> void:
+	if account_id <= 0:
+		return
+	var req := HTTPRequest.new()
+	add_child(req)
+	req.request_completed.connect(func(_r: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
+		req.queue_free()
+		if code == 200 and is_instance_valid(tr):
+			var img := Image.new()
+			if img.load_png_from_buffer(body) == OK:
+				tr.texture = ImageTexture.create_from_image(img))
+	req.request("%s/avatars/%d.png?t=%d" % [Net.http_base(), account_id,
+		int(Time.get_unix_time_from_system())])
+
+# _pick_avatar : sélecteur natif (SAF sur Android) puis upload.
+func _pick_avatar(status: Label, done: Callable) -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
+		status.text = "sélecteur de fichier indisponible"
+		return
+	DisplayServer.file_dialog_show("Choisir un avatar", "", "", false,
+		DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
+		PackedStringArray(["*.png,*.jpg,*.jpeg,*.webp ; Images"]),
+		func(ok: bool, paths: PackedStringArray, _i: int) -> void:
+			if ok and not paths.is_empty():
+				_upload_avatar(paths[0], status, done))
+
+# _upload_avatar : lit le fichier, recadre en carré 128×128 PNG et POST
+# sur /avatar (Bearer = jeton de session — l'auth côté serveur).
+func _upload_avatar(path: String, status: Label, done: Callable) -> void:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		status.text = "lecture impossible : " + error_string(FileAccess.get_open_error())
+		return
+	var data := f.get_buffer(f.get_length())
+	var img := Image.new()
+	var err := ERR_UNAVAILABLE
+	if data.size() >= 8 and data.slice(0, 8) == PackedByteArray([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]):
+		err = img.load_png_from_buffer(data)
+	elif data.size() >= 3 and data[0] == 0xFF and data[1] == 0xD8:
+		err = img.load_jpg_from_buffer(data)
+	elif data.size() >= 4 and data.slice(0, 4).get_string_from_ascii() == "RIFF":
+		err = img.load_webp_from_buffer(data)
+	if err != OK:
+		status.text = "image non reconnue (png, jpg, webp)"
+		return
+	var side := mini(img.get_width(), img.get_height())
+	img = img.get_region(Rect2i((img.get_width() - side) / 2, (img.get_height() - side) / 2, side, side))
+	img.resize(128, 128, Image.INTERPOLATE_BILINEAR)
+	var req := HTTPRequest.new()
+	add_child(req)
+	req.request_completed.connect(func(_r: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
+		req.queue_free()
+		if code == 204:
+			status.text = "avatar enregistré"
+			done.call()
+		else:
+			status.text = "envoi refusé (%d)" % code)
+	req.request_raw(Net.http_base() + "/avatar",
+		PackedStringArray(["Authorization: Bearer " + Net.token]),
+		HTTPClient.METHOD_POST, img.save_png_to_buffer())
 
 # Envoie les options complètes avec un champ modifié — les clés du moteur
 # (§1.3) vivent sous options.game.

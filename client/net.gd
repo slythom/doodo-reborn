@@ -56,6 +56,18 @@ func ws_url() -> String:
 		u = u.rstrip("/") + "/ws"
 	return u
 
+# http_base : racine HTTP(S) du serveur (avatars…), dérivée de ws_url() —
+# wss→https, ws→http, suffixe /ws retiré.
+func http_base() -> String:
+	var u := ws_url().rstrip("/")
+	if u.ends_with("/ws"):
+		u = u.substr(0, u.length() - 3)
+	if u.begins_with("wss://"):
+		return "https://" + u.substr(6)
+	if u.begins_with("ws://"):
+		return "http://" + u.substr(5)
+	return u
+
 # set_server : mémorise le serveur saisi dans l'UI (persisté en user://).
 func set_server(u: String) -> void:
 	server = u.strip_edges()
