@@ -446,19 +446,22 @@ func _build_ui() -> void:
 	# --- Salle d'attente : carte blanche avec le code en grand ---
 	# Ancrée en haut, PAS centrée : quand la liste des bots grandit, la carte
 	# pousse vers le bas — « Ajouter un bot » reste fixe sous le doigt.
-	var lobby_wrap := HBoxContainer.new()
-	lobby_wrap.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	lobby_wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	# Scrollable (options #54 + bots + chat dépassaient le bas de l'écran).
+	var lobby_wrap := ScrollContainer.new()
+	lobby_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	lobby_wrap.offset_top = 120
+	lobby_wrap.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	add_child(lobby_wrap)
 
 	_lobby = VBoxContainer.new()
 	_lobby.visible = false
-	_lobby.custom_minimum_size.x = _card_w()
+	_lobby.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_lobby.add_theme_constant_override("separation", 18)
 	lobby_wrap.add_child(_lobby)
 
 	_lobby_card = UI.panel()
+	_lobby_card.custom_minimum_size.x = _card_w()
+	_lobby_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var lsb := _lobby_card.get_theme_stylebox("panel") as StyleBoxFlat
 	lsb.content_margin_left = 30
 	lsb.content_margin_right = 30
@@ -606,6 +609,12 @@ func _build_ui() -> void:
 		_lobby.visible = false
 		_home.visible = true)
 	lv.add_child(_leave_btn)
+
+	# Marge basse de scroll : QUITTER ne colle pas au bord de l'écran.
+	var lobby_pad := Control.new()
+	lobby_pad.custom_minimum_size.y = 24
+	lobby_pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_lobby.add_child(lobby_pad)
 
 	# --- Lobby public (§3.2) : deux onglets + liste des tables publiques ---
 	var browse_wrap := HBoxContainer.new()
