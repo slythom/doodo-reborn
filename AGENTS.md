@@ -33,6 +33,12 @@ godot --headless --export-release "Android" build/doodo.apk
 
 ## Pièges Godot connus
 
+- **Vérif de script** : `godot --check-only --script x.gd` ne résout
+  PAS les autoloads (`Net`, `UI` → faux positifs « identifier not
+  found »). Le bon test : `timeout 15 godot --headless` depuis
+  `client/` — un parse error (ex. fonction statique inexistante)
+  apparaît en `SCRIPT ERROR` et produirait un écran noir sur device
+  que l'export ne signale pas.
 - **`project.godot` = ConfigFile** : les commentaires sont `;`, pas `#`.
 - Après tout harnais de capture (`_shot.tscn` etc.) : **toujours
   vérifier `run/main_scene="res://menu.tscn"`** — une scène de test
