@@ -224,6 +224,16 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		h.logout(c, s)
 	case "profile":
 		h.profile(c, s)
+	case "friend_add":
+		h.friendAdd(c, s, m)
+	case "friend_accept":
+		h.friendAccept(c, s, m)
+	case "friend_remove":
+		h.friendRemove(c, s, m)
+	case "friend_list":
+		h.friendList(c, s)
+	case "friend_invite":
+		h.friendInvite(c, s, m)
 	case "leave":
 		h.leave(s)
 	case "hello":

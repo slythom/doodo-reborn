@@ -39,6 +39,8 @@ type ClientMsg struct {
 	// comptes v1 (§2.2) : register / login
 	Email string `json:"email,omitempty"`
 	Pass  string `json:"pass,omitempty"`
+	// amis (§2.3) : friend_add → Target = pseudo ; accept/remove/invite → Friend = id compte
+	Friend int64 `json:"friend,omitempty"`
 }
 
 // ---- Options de table (specs §1.3) ----
@@ -140,11 +142,39 @@ type Error struct {
 }
 
 type Notice struct {
-	Kind     string `json:"kind"`                // "kicked" | "room_closed" | "chat" | "emote" | "info"
-	From     string `json:"from,omitempty"`      // pseudo émetteur (chat/emote)
+	Kind     string `json:"kind"`                // "kicked" | "room_closed" | "chat" | "emote" | "info" | "friend_request" | "friend_invite"
+	From     string `json:"from,omitempty"`      // pseudo émetteur (chat/emote/ami)
 	Text     string `json:"text,omitempty"`      // message ou type d'emote
 	Target   string `json:"target,omitempty"`    // siège cible (emote)
 	FromSeat *int   `json:"from_seat,omitempty"` // siège émetteur (emote ; -1 = spectateur)
+	Code     string `json:"code,omitempty"`      // salle (friend_invite)
+}
+
+// ---- Amis (§2.3) ----
+
+// FriendInfo : ligne de la liste d'amis — présence calculée à l'émission,
+// stats compactes (le client dérive le badge de wins/games).
+type FriendInfo struct {
+	ID       int64  `json:"id"`
+	Pseudo   string `json:"pseudo"`
+	Presence string `json:"presence"` // "offline" | "online" | "lobby" | "playing"
+	Room     string `json:"room,omitempty"`
+	Games    int    `json:"games"`
+	Wins     int    `json:"wins"`
+	Elo      int    `json:"elo"`
+}
+
+// FriendRef : demande d'ami en attente (entrante ou sortante).
+type FriendRef struct {
+	ID     int64  `json:"id"`
+	Pseudo string `json:"pseudo"`
+}
+
+// FriendsList : réponse à friend_list — et push après chaque mutation.
+type FriendsList struct {
+	Friends     []FriendInfo `json:"friends"`
+	RequestsIn  []FriendRef  `json:"requests_in"`
+	RequestsOut []FriendRef  `json:"requests_out"`
 }
 
 // ---- État de la salle (snapshot, specs §4 : complet à chaque changement) ----

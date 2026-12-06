@@ -156,3 +156,45 @@ func TestStatsAndClaim(t *testing.T) {
 		t.Fatalf("elo attendu 1000 (+16−16, non classée ignorée), got %d", st.Elo)
 	}
 }
+
+// Amis (§2.3) : demande croisée → amis direct ; accept ne marche que
+// dans le bon sens ; remove supprime la paire.
+func TestFriends(t *testing.T) {
+	s := openTest(t)
+	a, _ := s.CreateAccount("aa", "a@x.fr", "h")
+	b, _ := s.CreateAccount("bb", "b@x.fr", "h")
+
+	// Demande a → b.
+	if st, err := s.FriendAdd(a, b); err != nil || st != "pending" {
+		t.Fatalf("add: %v %s", err, st)
+	}
+	// b accepte via FriendAdd (demande croisée) → amis direct.
+	if st, err := s.FriendAdd(b, a); err != nil || st != "accepted" {
+		t.Fatalf("cross-add: %v %s", err, st)
+	}
+	if st, err := s.FriendAdd(a, b); err != nil || st != "already" {
+		t.Fatalf("re-add: %v %s", err, st)
+	}
+	rels, err := s.FriendList(a)
+	if err != nil || len(rels) != 1 || rels[0].Status != "accepted" || rels[0].OtherID != b {
+		t.Fatalf("list: %v %+v", err, rels)
+	}
+
+	// Remove supprime dans les deux sens.
+	if ok, _ := s.FriendRemove(b, a); !ok {
+		t.Fatal("remove")
+	}
+	rels, _ = s.FriendList(a)
+	if len(rels) != 0 {
+		t.Fatalf("après remove: %+v", rels)
+	}
+
+	// Accept ne marche que dans le sens entrant.
+	_, _ = s.FriendAdd(a, b)
+	if ok, _ := s.FriendAccept(a, b); ok {
+		t.Fatal("accept dans son propre sens ne devrait pas marcher")
+	}
+	if ok, _ := s.FriendAccept(b, a); !ok {
+		t.Fatal("accept entrant devrait marcher")
+	}
+}

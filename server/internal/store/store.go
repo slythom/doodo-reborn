@@ -159,6 +159,25 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migration v3: %w", err)
 		}
 	}
+	if v < 4 {
+		// v4 : amis (§2.3) — une ligne par paire non ordonnée
+		// (a_id < b_id), requested_by = le demandeur. Une demande
+		// croisée (les deux se demandent) devient 'accepted' au
+		// second friend_add.
+		if _, err := s.db.Exec(`
+			CREATE TABLE friends (
+				a_id         INTEGER NOT NULL REFERENCES accounts(id),
+				b_id         INTEGER NOT NULL REFERENCES accounts(id),
+				requested_by INTEGER NOT NULL,
+				status       TEXT NOT NULL CHECK (status IN ('pending','accepted')),
+				created_at   INTEGER NOT NULL,
+				PRIMARY KEY (a_id, b_id)
+			);
+			PRAGMA user_version = 4;
+		`); err != nil {
+			return fmt.Errorf("migration v4: %w", err)
+		}
+	}
 	return nil
 }
 
@@ -293,6 +312,128 @@ func (s *Store) PseudoTakenByOther(pseudo string, accountID int64) (bool, error)
 		return false, err
 	}
 	return id != accountID, nil
+}
+
+// AccountByPseudo : compte par pseudo exact (NOCASE) — nil si absent.
+func (s *Store) AccountByPseudo(pseudo string) (*Account, error) {
+	a := &Account{}
+	var admin, created int64
+	err := s.db.QueryRow(
+		`SELECT id, pseudo, email, pass_hash, admin, avatar IS NOT NULL, created_at FROM accounts WHERE pseudo = ?`,
+		pseudo).
+		Scan(&a.ID, &a.Pseudo, &a.Email, &a.PassHash, &admin, &a.HasAvatar, &created)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.Admin, a.CreatedAt = admin != 0, time.Unix(created, 0)
+	return a, nil
+}
+
+// ---- Amis (§2.3) ----
+
+// Friendship : une ligne friends vue d'un compte — Other = l'autre bout.
+type Friendship struct {
+	OtherID  int64
+	Status   string  // "pending" | "accepted"
+	Incoming bool    // pending ET la demande vient de l'autre
+}
+
+func friendPair(a, b int64) (int64, int64) {
+	if a < b {
+		return a, b
+	}
+	return b, a
+}
+
+// FriendAdd envoie une demande. Retourne "accepted" si la demande
+// inverse existait déjà (demande croisée → amis direct), "pending"
+// si créée (ou déjà en attente dans le même sens), "already" si amis.
+func (s *Store) FriendAdd(accountID, otherID int64) (string, error) {
+	a, b := friendPair(accountID, otherID)
+	var reqBy int64
+	var st string
+	err := s.db.QueryRow(
+		`SELECT requested_by, status FROM friends WHERE a_id = ? AND b_id = ?`,
+		a, b).Scan(&reqBy, &st)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		_, err = s.db.Exec(
+			`INSERT INTO friends (a_id, b_id, requested_by, status, created_at)
+			 VALUES (?, ?, ?, 'pending', ?)`,
+			a, b, accountID, time.Now().Unix())
+		if err != nil {
+			return "", err
+		}
+		return "pending", nil
+	case st == "accepted":
+		return "already", nil
+	case reqBy != accountID:
+		// Demande croisée → amis.
+		if _, err := s.db.Exec(
+			`UPDATE friends SET status = 'accepted' WHERE a_id = ? AND b_id = ?`,
+			a, b); err != nil {
+			return "", err
+		}
+		return "accepted", nil
+	default:
+		return "pending", nil // ma demande déjà en attente
+	}
+}
+
+// FriendAccept accepte une demande entrante. Erreur si absente ou
+// envoyée par nous-mêmes.
+func (s *Store) FriendAccept(accountID, otherID int64) (bool, error) {
+	a, b := friendPair(accountID, otherID)
+	res, err := s.db.Exec(
+		`UPDATE friends SET status = 'accepted'
+		 WHERE a_id = ? AND b_id = ? AND status = 'pending' AND requested_by != ?`,
+		a, b, accountID)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// FriendRemove supprime la paire — refus de demande ou suppression
+// d'ami (même opération). Retourne false si la paire n'existait pas.
+func (s *Store) FriendRemove(accountID, otherID int64) (bool, error) {
+	a, b := friendPair(accountID, otherID)
+	res, err := s.db.Exec(`DELETE FROM friends WHERE a_id = ? AND b_id = ?`, a, b)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// FriendList liste toutes les relations d'un compte (amis + demandes
+// dans les deux sens).
+func (s *Store) FriendList(accountID int64) ([]Friendship, error) {
+	rows, err := s.db.Query(
+		`SELECT CASE WHEN a_id = ? THEN b_id ELSE a_id END,
+		        status, requested_by != ?
+		 FROM friends WHERE a_id = ? OR b_id = ?`,
+		accountID, accountID, accountID, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Friendship
+	for rows.Next() {
+		var f Friendship
+		if err := rows.Scan(&f.OtherID, &f.Status, &f.Incoming); err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, rows.Err()
 }
 
 // ---- Parties ----
