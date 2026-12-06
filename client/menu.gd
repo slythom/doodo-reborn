@@ -877,8 +877,8 @@ func _account_modal() -> void:
 # partagé via la feuille de partage Android (ACTION_SEND). Niveau 2 =
 # Android App Links (ouverture directe dans l'app) — voir ROADMAP.
 func _invite_modal() -> void:
-	var m := UI.modal()
-	m.title.text = "INVITER DES JOUEURS"
+	var m := UI.open_modal(self, 480)
+	m.add_child(UI.pix_label("INVITER DES JOUEURS", 13, UI.BLUE))
 	var link := "%s/join/%s" % [Net.http_base(), _code_lbl.text]
 	var msg := "Rejoins ma partie Doodo ! Salle %s → %s" % [_code_lbl.text, link]
 	var l := UI.label(link, 18, UI.BLUE, 620)
