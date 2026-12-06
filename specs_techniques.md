@@ -15,7 +15,7 @@ Complète `specs_fonctionnelles.md` (règles/produit) et `specs_artistiques.md` 
 | Backend | **Go** (stdlib + `coder/websocket`) | Un binaire, goroutines par room, idéal temps réel |
 | Transport | **WebSocket over TLS** (`wss://`) | Jeu au tour par tour — pas besoin d'UDP |
 | Hébergement | **VPS Linux** unique | Caddy pour TLS, systemd pour le service |
-| Persistance | **Rien en beta** ; **SQLite** v1 (`modernc.org/sqlite`) | Beta sans comptes = pas de BDD nécessaire |
+| Persistance | **SQLite** (`modernc.org/sqlite`, pur Go → binaire toujours statique) — livré v0.11 | Comptes + historique des parties |
 
 ---
 
@@ -65,9 +65,9 @@ doodo-reborn/
 - **Client → serveur (commandes)** : `hello` (pseudo+jeton), `create_room` (options : dés, paco, timer… + `scene` = id du décor, validé serveur, fallback `salon`), `join` (code/file), `ready/launch`… en partie : `bid` (X,V), `dudo`, `calza`, `chat` (id message/emote), `leave`, `tap_emote` (cible, type — ex. tomate).
 - **Serveur → client (états/événements)** : `room_state` (snapshot), `round_started` (tes dés), `bid_made`, `reveal` (dés de tous + résultat), `dice_lost`, `player_eliminated`, `game_over` (classement), `emote` (auteur, cible, type), `error` (code, message).
 - **Règles du protocole** : toute action est validée serveur (tour, légalité d'enchère §1.2) ; le client affiche seulement ce que son rôle autorise.
-- Schémas formalisés dans `shared/` (JSON Schema ou simple doc + types Go/generation côté client plus tard).
+- Schémas formalisés dans `shared/protocol.md` (contrat de messages, tenu à jour à la main).
 
-*Acté : **REST pour auth/profil (v1), WS pour le jeu** — séparation propre.*
+*Acté — corrigé (v0.11+) : **tout passe par le WS**, auth comprise* — `register`/`login`/`logout`/`profile` sont des messages WS sur la session existante (le jeton reste la seule identité — lié au compte ou non). HTTP uniquement pour ce qui n'est pas du jeu : `POST /avatar` + `GET /avatars/{id}.png` (upload/distribution d'avatars), `GET /join/{code}` (page d'invitation), `GET /doodo.apk`, `GET /healthz`.
 
 ---
 
@@ -79,7 +79,8 @@ doodo-reborn/
 - **Timer/auto-enchère** : `time.Timer` par tour dans la room ; expiration → action auto (formule §1.4) injectée dans la même machine à états.
 - **Déconnexion** : joueur marqué `disconnected` (badge diffusé) + deadline 60 s ; pendant ce délai, remplacement bot ou élimination selon l'option de table ; le jeton invité ré-identifie le joueur au retour → reprise du siège si la partie n'est pas finie.
 - **Matchmaking** : file in-memory ; à 60 s → remplissage bots automatique (§3.3).
-- **Persistance v1** : `internal/store` + SQLite ; schéma : comptes, jetons invités, stats agrégées. Parties non classées (`ranked_safe:false`, mode dieu) exclues.
+- **Persistance** *(livrée v0.11)* : `internal/store` + SQLite (`DOODO_DB`, défaut `./doodo.db`, prod `/var/lib/doodo/doodo.db`, `off` = sans stockage). Schéma : `accounts` (pseudo UNIQUE NOCASE, email UNIQUE, argon2id, avatar blob — migration v3), `auth_tokens` (jetons invités **et** comptes), `games` (+ `players` = nb de sièges, migration v2), `participations` (token, account_id nullable, placement, dice_lost, calzas). Migrations par `PRAGMA user_version` (pas d'ORM). **Claim** : `register`/`login` fige `account_id` sur les participations du jeton (survie au logout) ; `Stats` regroupe account_id + lien courant token→compte.
+- **Enregistrement** : au `game_over`, 1 `games` + 1 `participations` par humain ; non classées marquées `ranked=0` (comptées dans les totaux du profil, ignorées par l'ELO). **Partie abandonnée** (0 humain connecté) : après la grâce 60 s, les bots **simulent la fin en mémoire** jusqu'à `game_over` — enregistrée avec le classement simulé (v0.13.1 ; garde-fou 10k itérations → annulation si bloquée).
 - **Collision de jetons** *(résolu, v0.9.1)* : au `hello`, si le jeton a une conn enregistrée → ping WS (2 s) ; conn vivante → jeton neuf pour le nouvel arrivant (identité distincte — collision entre devices ou instances partageant `session.cfg`) ; zombie (pas de réponse) → reprise normale de la session, la zombie est refermée après l'enregistrement de la nouvelle. `onClose` ne supprime `conns[token]` que si l'entrée pointe encore sur cette conn (reprise par un client reconnecté protégée). *Dev : tester plusieurs instances locales via `DOODO_PROFILE=<id>` (fichier session séparé).*
 
 ---
@@ -91,6 +92,7 @@ doodo-reborn/
 - **`game3d/`** : scène de table state-driven — les positions/visibilité de gobelets, dés, mains se déduisent du snapshot ; les événements (`bid_made`, `reveal`…) déclenchent les animations.
 - **Renderer Mobile**, portrait verrouillé, assets `.glb` générés (cf. specs_artistiques).
 - **Exports** : preset Android (SDK requis) — la **beta est Android-only** ; iOS via Xcode — **nécessite un Mac** (à provisionner avant v1 : machine ou CI macos, TestFlight/App Store l'exigent).
+- **APIs Android natives sans plugin** (v0.13+) : `JavaClassWrapper` pour la feuille de partage `ACTION_SEND` (invitation §3.1) et `DisplayServer.file_dialog_show` (SAF) pour le picker d'avatar ; `Net.http_base()` dérive l'URL HTTP de l'URL WS pour les endpoints `/avatar`, `/avatars`, `/join`, `/doodo.apk`.
 - **Absorber le proto** *(fait, v0.9.2)* : `prototype/` est devenu `client/` (Miis, table, interactions déjà validées).
 
 *Acté : révélation Dudo/Calza en **écran 2D dédié** (overlay au-dessus de la scène 3D ; cf. specs_artistiques §7 — charte UI : dés alignés, comptage animé).*
@@ -115,7 +117,7 @@ doodo-reborn/
 ## 8. Qualité / tests
 
 - **Priorité #1 : `internal/game`** — le moteur de règles est le code le plus testable et le plus critique (enchères, Palifico, cas limites §1.4, house rules). Table-driven tests exhaustifs.
-- **`internal/room`** : tests de cycle de vie (join/leave/launch/abandon) avec fake WS.
+- **`internal/room`** : tests de cycle de vie (join/leave/launch/abandon) avec fake WS — dont la simulation de fin de partie abandonnée et le comptage des calzas. **`internal/hub`** : flow auth (register/login/name_taken/logout), persistance end-to-end d'une vraie partie, avatar upload/serve, page `/join`. **`internal/store`** : agrégats + ELO + claim. **`internal/bot`** : variété des enchères (#56).
 - **Client** : pas de framework de test Godot requis en proto ; smoke test headless (`--quit-after`) déjà utilisé — à garder comme CI minimale.
 - **CI** : GitHub Actions — `go test`, `go vet`, `golangci-lint`, import headless du projet Godot.
 

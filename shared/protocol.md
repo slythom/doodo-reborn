@@ -51,6 +51,10 @@ ferme la connexion.
 | `emote` | `target`, `text` | Emote : `target` = siège cible (texte), `text` = id d'emote |
 | `rematch` | — | Revanche après `game_over` (retour en salle d'attente) |
 | `leave` | — | Quitte la salle (≠ déconnexion : pas de grace period) |
+| `register` | `pseudo`, `email`, `password` | Inscription = conversion : lie le jeton au nouveau compte (les participations du jeton deviennent celles du compte) |
+| `login` | `email`, `password` | Connexion : lie le jeton au compte (idempotent) |
+| `logout` | — | Délie le jeton du compte (la session devient invité) |
+| `profile` | — | Demande les stats du compte (`profile` en réponse ; refus `guest` pour un invité) |
 
 ### `options` (objet `set_options`, présent dans `room_state`)
 
@@ -84,7 +88,9 @@ validation (`error`).
 
 | `type` | `data` | Quand |
 |---|---|---|
-| `welcome` | `{token, name}` | Après `hello` — **le client doit persister `token`** (il peut différer de celui envoyé : collision ou jeton neuf) |
+| `welcome` | `{token, name, account?}` | Après `hello` — **le client doit persister `token`** (il peut différer de celui envoyé : collision ou jeton neuf). `account` présent si le jeton est lié à un compte : `{id, pseudo, email, avatar}` |
+| `account` | `{id, pseudo, email, avatar}` ou `{}` | Réponse à `register`/`login`/`logout` — `{}` = déconnecté |
+| `profile` | `{account, stats}` | Stats du compte : `{games, wins, podiums, dice_lost, calzas, elo, places}` — `places[i]` = nb de fois au placement i+1 |
 | `room_state` | `View` | Snapshot **complet** de la salle, à chaque changement (jointure, options, manche, enchère…) |
 | `events` | `{events: [Event]}` | Événements de partie (enchère, révélation, perte de dé, fin) — déclenchent animations/SFX |
 | `room_list` | `{rooms: [RoomSummary]}` | Réponse à `list_rooms` |
@@ -128,6 +134,16 @@ validation (`error`).
 | `game_over` | `ranking` | Fin de partie, classement du 1er au dernier |
 
 ---
+
+## Endpoints HTTP (même mux que `/ws`)
+
+| Route | Effet |
+|---|---|
+| `POST /avatar` | Upload avatar — `Authorization: Bearer <jeton>`, corps = image (png/jpg/webp ≤ 1 Mio) → recadrée PNG 128×128, blob en base |
+| `GET /avatars/{id}.png` | Avatar du compte `{id}` (public, cache 1 h) |
+| `GET /join/{code}` | Page d'invitation : code, état de la salle, copie presse-papiers, téléchargement de l'app |
+| `GET /doodo.apk` | APK depuis `DOODO_APK` (défaut `/var/lib/doodo/doodo.apk`), 404 si absent |
+| `GET /healthz` | `ok` |
 
 ## Cycle de vie d'une connexion
 

@@ -27,6 +27,9 @@ godot --headless --export-release "Android" build/doodo.apk
   vérifier plutôt `unzip -l build/doodo.apk | grep META-INF` (3 fichiers
   = signé) et `unzip -p … assets/project.binary | strings` (version +
   `run/main_scene="res://menu.tscn"`).
+- Déployer aussi l'APK sur le VPS (`/var/lib/doodo/doodo.apk`, owner
+  `doodo`) : elle est servie par `GET /doodo.apk` — lien de
+  téléchargement de la page d'invitation `/join/{code}`.
 
 ## Pièges Godot connus
 

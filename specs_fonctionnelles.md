@@ -2,8 +2,8 @@
 
 **Application mobile iOS/Android** permettant de jouer au **Perudo** (aussi appelé Dudo, Liar's Dice ou « menteur péruvien ») en temps réel, contre d'autres joueurs humains ou des bots.
 
-**Beta (releases 0.x, Android only)** : jeu complet jouable en invité — salles privées/publiques, matchmaking, bots (niveau normal), spectateurs, chat prédéfini, SFX. Pas de comptes, pas de stats cumulées, aucune persistance.
-**V1 (1.0.0) — lancement public** : = beta + comptes joueurs, stats persistantes, conversion invité → compte, avatars, pouvoirs admin/triche, ELO, historique détaillé, amis, badges, OAuth, anglais, export iOS. **Toutes les features décrites dans ce document sont prévues pour la v1** — il n'y a pas de v2 planifiée.
+**Beta (releases 0.x, Android only)** : jeu complet jouable en invité — salles privées/publiques, matchmaking, bots (niveau normal), spectateurs, chat prédéfini, SFX. *Le socle comptes est arrivé en avance (v0.11-v0.13) : inscription/connexion, persistance des parties, stats/ELO, badge, avatar — les détails v1 restants sont notés par section.*
+**V1 (1.0.0) — lancement public** : = beta + ~~comptes joueurs, stats persistantes, conversion invité → compte, avatars, ELO~~ *(livrés en 0.x)* + pouvoirs admin/triche, historique détaillé, amis, badges/succès, OAuth, anglais, export iOS. **Toutes les features décrites dans ce document sont prévues pour la v1** — il n'y a pas de v2 planifiée.
 
 *Les jalons beta/v1 sont du scope produit ; les releases suivent semver (beta → 0.x, v1 → 1.0.0 ; les évolutions post-lancement suivront en 1.x/2.0 selon l'ampleur). Les choix de stack et les specs techniques sont traités dans `specs_techniques.md`.*
 
@@ -74,7 +74,7 @@ Le créateur de la partie choisit avant le lancement. Les options sont **figées
 - Dudo / Calza hors de son tour : impossible (boutons désactivés côté client, rejet côté serveur).
 - **Abandon ou expulsion en cours de partie** : le joueur est éliminé, ses dés retirés immédiatement du comptage ; **l'enchère debout reste valable** pour le décompte et le jeu continue au joueur suivant dans le sens horaire.
 - **Expiration du timer** : action automatique = enchère minimale légale, calculée ainsi : si l'enchère debout est sur les Pacos `(X, Paco)` → `(2X+1, valeur 2)` ; sinon → `(X+1, V)` (même valeur, quantité +1). Jamais de Dudo/Calza automatique.
-- **Tous les joueurs humains déconnectés** : la partie se met en pause puis est **annulée après ~2 min** (aucune statistique produite).
+- **Tous les joueurs humains déconnectés** : la partie se met en pause le temps de la grâce de reconnexion (60 s, §4.3) puis les bots **finissent la partie en simulation instantanée** — game_over normal, enregistrée avec le vrai classement simulé (livré v0.13.1 ; avant : annulation sans stats).
 - Égalité sur enchère exacte → Dudo perdant pour le douteur (règle standard).
 - Fin de partie : classement des joueurs par ordre d'élimination (le dernier éliminé finit 2ᵉ, etc.).
 
@@ -101,20 +101,21 @@ Le créateur de la partie choisit avant le lancement. Les options sont **figées
 - Un **pseudo** suffit pour jouer (validation : 2-20 caractères, alphanum + quelques symboles).
 - **Unicité des pseudos** : un pseudo invité est refusé (avec suggestion alternative) s'il est déjà pris par un compte enregistré ou par un invité actuellement connecté.
 - Un jeton invité est stocké en local pour permettre la reconnexion.
-- En **beta**, un invité n'a **aucun cumul de stats** (aucune persistance) : seul l'écran de fin de partie (§4.4) affiche les statistiques de la partie jouée. À partir de la **v1**, ses parties sont enregistrées côté serveur (indexées sur son jeton) mais restent **invisibles** — elles deviennent les siennes à la conversion en compte (§2.2).
+- En **beta**, un invité n'a **aucun cumul de stats visible** : seul l'écran de fin de partie (§4.4) affiche les statistiques de la partie jouée. Depuis **v0.11** ses parties sont quand même enregistrées côté serveur (indexées sur son jeton) mais restent **invisibles** — elles deviennent les siennes à la conversion en compte (§2.2).
 
-### 2.2 Compte (optionnel) — v1
+### 2.2 Compte (optionnel) — livré v0.11 (OAuth restant v1)
 
-- Inscription : pseudo unique + email + mot de passe ; OAuth Google/Discord envisageable en v1.
-- Avec un compte : pseudo réservé, statistiques persistées, avatar.
-- **Conversion invité → compte** : un invité peut convertir son pseudo en compte sans perdre ses stats, car celles-ci sont stockées **serveur, indexées sur le jeton** (invité ou compte). Si son pseudo est déjà réservé par un autre compte, le changement de pseudo est obligatoire, avec avertissement explicite. (Les testeurs de la beta repartent de zéro : rien n'était persisté.)
+- Inscription : pseudo unique + email + mot de passe — **livré** (hash argon2id, email validé au format seul, pas de vérification d'envoi) ; OAuth Google/Discord envisageable en v1.
+- Avec un compte : pseudo réservé, statistiques persistées, avatar — **livré** (v0.13 : upload depuis la galerie, PNG 128×128 côté serveur).
+- **Conversion invité → compte** : un invité peut convertir son pseudo en compte sans perdre ses stats, car celles-ci sont stockées **serveur, indexées sur le jeton** (invité ou compte) — **livré** : l'inscription fige aussi `account_id` sur les participations passées (elles survivent au logout). Si son pseudo est déjà réservé par un autre compte, le changement de pseudo est obligatoire, avec avertissement explicite. (Les testeurs de la beta repartent de zéro : rien n'était persisté avant v0.11.)
 
-### 2.3 Stats & progression — v1
+### 2.3 Stats & progression — partiellement livré (v0.12/v0.13)
 
-- Parties jouées / gagnées, taux de victoire.
-- Affichées sur le profil du joueur (page `/profil`).
-- Les parties **non classées** (mode dieu, ou règle perso `ranked_safe: false`) sont **exclues purement** des stats — pas de compartiment séparé.
-- **ELO** calculé selon le placement final et le niveau des adversaires, historique détaillé des parties, liste d'amis + invitations directes, badges/succès.
+- **Profil in-app** (modale « Compte », pas de page web) — **livré** : parties jouées, **distribution des places** (« #1 : X% · #2 : Y% · #3 : Z% · reste : W% »), calzas réussis, dés perdus, ELO.
+- **Badge de statut** (livré v0.13) — palier affiché selon le win rate : <20 % « Noob », 20 « Pas ouf », 30 « OK », 40 « Bien ! », 50 « Archi propre », 60 « Chaud patate », 70 « ELITE », 80 « Gobelet d'or », ≥90 « Tricheur éhonté » ; « Nouveau » à 0 partie.
+- **ELO** (livré v0.12) : base 1000, K=32, score = part de sièges battus `1 − (placement−1)/(n−1)` — parties **classées uniquement** ; pas de pondération par le niveau des adversaires pour l'instant (à raffiner v1 si besoin).
+- Les parties **non classées** (mode dieu, ou règle perso `ranked_safe: false`) sont **exclues purement** des stats — pas de compartiment séparé. *(Elles sont enregistrées avec `ranked=0` : comptées dans les totaux affichés — parties, places, calzas — mais ignorées par l'ELO.)*
+- Reste v1 : historique détaillé des parties, liste d'amis + invitations directes, badges/succès.
 
 ---
 
@@ -124,9 +125,10 @@ Trois points d'entrée, tous disponibles en v1 :
 
 ### 3.1 Salle privée (code)
 
-- Un joueur **crée** une table : il choisit les options (§1.3), le système génère un **code à 6 caractères** tirés de `A-Z2-9` privé de `I/O/0/1` (anti-ambiguïté), insensible à la casse — ex. `X4KPD2` — et un lien partageable `doodo.example/join/XXXXXX`.
+- Un joueur **crée** une table : il choisit les options (§1.3), le système génère un **code à 6 caractères** tirés de `A-Z2-9` privé de `I/O/0/1` (anti-ambiguïté), insensible à la casse — ex. `X4KPD2` — et un lien partageable `https://<domaine>/join/XXXXXX` (livré v0.13.4 — voir niveau 2 ci-dessous).
 - La table porte automatiquement le nom **« Table de \<pseudo du créateur\> »**.
-- Les amis rejoignent via le code ou le lien.
+- Les amis rejoignent via le code ou le lien : le lien ouvre une **page web** (code affiché, état de la salle, copie presse-papiers, téléchargement de l'APK pour qui n'a pas l'app) ; dans l'app on rejoint par le code. **Niveau 2 (restant)** : Android App Links — le lien ouvre directement l'app et rejoint la salle ; nécessite le build gradle (intent-filter https + `assetlinks.json`).
+- **Invitation** : bouton « INVITER » en salle d'attente → feuille de partage Android (WhatsApp, SMS…) ou copie du lien.
 - Le créateur lance la partie quand il veut, dès **≥ 2 joueurs** — les bots comptant dans le total (minimum donc : 1 humain + 1 bot). La partie démarre avec les joueurs présents ; les places vides ne sont pas recomblées automatiquement (le créateur ajoute les bots manuellement).
 - **Salle pleine** (nombre max atteint) : le visiteur reçoit « salle pleine » + bouton « Regarder en spectateur » si la partie est en cours ; sinon simple erreur.
 - **Joueurs expulsés** : le code/lien ne fonctionne plus pour eux pour la durée de la table.
@@ -153,7 +155,7 @@ Trois points d'entrée, tous disponibles en v1 :
 
 - Liste des joueurs présents et options de la table (modifiables par le créateur uniquement, jusqu'au lancement).
 - **Chat de salle en texte libre** (salles privées : entre amis, pas de modération en v1).
-- Le créateur peut : ajouter/retirer des bots, expulser un joueur (ban pour la durée de la table), basculer publique/privée, **choisir la scène/décor 3D** (§1.3), lancer la partie.
+- Le créateur peut : ajouter/retirer des bots, expulser un joueur (ban pour la durée de la table), basculer publique/privée, **choisir la scène/décor 3D** (§1.3), lancer la partie. Tout joueur peut **inviter** : bouton « INVITER » → partage du lien `/join/CODE` (§3.1).
 - **Départ du créateur en salle** : l'hosting est transféré au joueur humain le plus ancien ; s'il ne reste que des bots ou plus personne, la salle se ferme.
 
 ### 4.2 En jeu
@@ -207,7 +209,7 @@ Deux déclinaisons distinctes :
 - Complètent les tables (choix du créateur : nombre de bots) et le matchmaking (remplissage automatique §3.3) et remplacent les joueurs déconnectés (option §1.3).
 - **V1 : un seul niveau « normal »**, sans sélecteur de difficulté. L'interface interne prévoit le paramètre difficulté pour le brancher plus tard. Les niveaux envisagés :
   - **Facile** : enchères quasi-aléatoires plausibles, Dudo sur probabilité grossière.
-  - **Normal** : raisonnement probabiliste (probabilité que l'enchère soit vraie compte tenu de ses propres dés), bluff léger, Calza quand l'enchère est très probablement exacte.
+  - **Normal** : raisonnement probabiliste (probabilité que l'enchère soit vraie compte tenu de ses propres dés), bluff léger, Calza quand l'enchère est très probablement exacte. *Affiné v0.13.2 (#56) : les relances ne copient plus l'enchère minimale — tirage pondéré parmi les enchères légales, biaisé vers les faces détenues (pacos jokers compris), passage aux pacos possible, sortie de paco sur face variée.*
   - **Difficile** : prend en compte l'historique des enchères des adversaires dans la manche.
 - Les bots jouent avec une latence simulée (1-3 s) pour rester naturels.
 
@@ -216,7 +218,7 @@ Deux déclinaisons distinctes :
 ## 6. Parcours utilisateurs
 
 1. **Premier visiteur** : landing → pseudo → choix « Partie rapide » / « Créer une table » / « Voir le lobby » → partie.
-2. **Joueur avec lien** : ouvre le lien → pseudo (ou login) → rejoint directement la salle (ou arrive **en spectateur** si la partie est déjà en cours).
+2. **Joueur avec lien** : ouvre le lien → page d'invitation (code, état, téléchargement de l'APK) → ouvre l'app → pseudo (ou login) → rejoint la salle par le code (en **spectateur** si la partie est déjà en cours). *Niveau 2 : le lien ouvre directement l'app et rejoint la salle — App Links, restant.*
 3. **Joueur compte (v1)** : login → accueil avec son profil/stats → rejoint ou crée une table → stats mises à jour en fin de partie.
 4. **Spectateur** : lobby → onglet « En cours » → observe une partie.
 
