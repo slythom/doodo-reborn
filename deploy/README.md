@@ -58,6 +58,19 @@ sudo systemctl enable --now doodo-server caddy
 
 Caddy obtient le certificat Let's Encrypt tout seul → `wss://<domaine>/ws`.
 
+**Liens d'invitation** : `GET /join/{code}` sert la page d'invitation et
+`GET /doodo.apk` sert l'APK depuis `DOODO_APK` (défaut
+`/var/lib/doodo/doodo.apk`). Pour qu'un invité sans l'app puisse
+l'installer, déposer la build :
+
+```bash
+scp client/build/doodo.apk root@<hote>:/tmp/
+ssh root@<hote> 'mv /tmp/doodo.apk /var/lib/doodo/doodo.apk && chown doodo:doodo /var/lib/doodo/doodo.apk'
+```
+
+(Le bouton « TÉLÉCHARGER L'APP » de la page d'invitation disparaît si le
+fichier est absent — pas de 404 visible.)
+
 ## Notes
 
 - **Ne jamais exposer le port 8080 directement** : il parle HTTP clair,

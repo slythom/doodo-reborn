@@ -33,3 +33,11 @@ Notes :
   v0.2 → v0.8 (toggles des règles). v0.5 et v0.6 sont indépendants.
 - Après v0.10 : lancement v1 (périmètre complet de `specs_fonctionnelles.md`),
   releases 1.x/2.0 selon l'ampleur des évolutions.
+- **Liens d'invitation** : niveau 1 livré en v0.13.4 (partage WhatsApp/SMS +
+  page `/join/{code}` + téléchargement de l'APK). **Niveau 2 restant** :
+  Android App Links — le lien `https://…/join/CODE` ouvre l'app directement
+  et rejoint la salle. Nécessite le passage au build gradle (template
+  `res://android/build` + `intent-filter` https dans le manifest, autoVerify
+  + `assetlinks.json` servi par le serveur) puis lecture de l'URI au boot
+  (`OS.get_cmdline_args()`). À faire quand la base d'utilisateurs le
+  justifiera — le niveau 1 couvre déjà le partage.

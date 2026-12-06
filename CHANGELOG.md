@@ -3,6 +3,16 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [Unreleased] — v0.13.4 en préparation
+
+### Ajouté
+- **Invitation par lien** : bouton INVITER en salle d'attente → feuille
+  de partage Android (WhatsApp, SMS…) ou copie presse-papiers. Le lien
+  `https://…/join/CODE` ouvre une page web : code de la salle + état,
+  bouton « copier le code » et téléchargement de l'APK (`/doodo.apk`
+  servi depuis `DOODO_APK`, défaut `/var/lib/doodo/doodo.apk`).
+  Niveau 2 (ouverture directe dans l'app via App Links) : voir ROADMAP.
+
 ## [v0.13.3] — 2026-12-06
 
 ### Corrigé

@@ -614,6 +614,10 @@ func _build_ui() -> void:
 	_launch_btn.pressed.connect(func() -> void: Net.launch())
 	lv.add_child(_launch_btn)
 
+	var inv_btn := UI.button("INVITER", "btn", true)
+	inv_btn.pressed.connect(_invite_modal)
+	lv.add_child(inv_btn)
+
 	_leave_btn = UI.button("QUITTER", "btn", true)
 	_leave_btn.custom_minimum_size.y = 44
 	_leave_btn.add_theme_font_size_override("font_size", 18)
@@ -868,6 +872,47 @@ func _account_modal() -> void:
 	m.tree_exited.connect(func() -> void:
 		Net.net_error.disconnect(err_cb)
 		Net.account.disconnect(acc_cb))
+
+# Modale d'invitation : lien /join/CODE servi par le serveur, copié ou
+# partagé via la feuille de partage Android (ACTION_SEND). Niveau 2 =
+# Android App Links (ouverture directe dans l'app) — voir ROADMAP.
+func _invite_modal() -> void:
+	var m := UI.modal()
+	m.title.text = "INVITER DES JOUEURS"
+	var link := "%s/join/%s" % [Net.http_base(), _code_lbl.text]
+	var msg := "Rejoins ma partie Doodo ! Salle %s → %s" % [_code_lbl.text, link]
+	var l := UI.label(link, 18, UI.BLUE, 620)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	m.add_child(l)
+	var status := UI.label("", 16, UI.DIM)
+	var share := UI.button("PARTAGER (WhatsApp, SMS…)", "primary", true)
+	share.pressed.connect(func() -> void: _share_text(msg, status))
+	m.add_child(share)
+	var copy := UI.button("COPIER LE LIEN", "btn", true)
+	copy.pressed.connect(func() -> void:
+		DisplayServer.clipboard_set(link)
+		status.text = "lien copié")
+	m.add_child(copy)
+	m.add_child(status)
+
+# Feuille de partage Android via JavaClassWrapper — aucun plugin requis.
+# Repli presse-papiers hors Android ou si l'intent échoue.
+func _share_text(text: String, status: Label) -> void:
+	if OS.get_name() == "Android":
+		var Intent := JavaClassWrapper.wrap("android.content.Intent")
+		var send: JavaObject = Intent.new()
+		var activity: JavaObject = null
+		if send != null:
+			send.setAction(Intent.ACTION_SEND)
+			send.setType("text/plain")
+			send.putExtra(Intent.EXTRA_TEXT, text)
+			var Godot := JavaClassWrapper.wrap("org.godotengine.godot.Godot")
+			activity = Godot.getActivity()
+		if send != null and activity != null:
+			activity.startActivity(Intent.createChooser(send, "Inviter des joueurs"))
+			return
+	DisplayServer.clipboard_set(text)
+	status.text = "partage indisponible — message copié"
 
 # Envoie une action compte : direct si la socket est ouverte (hello part
 # au connection_opened — l'ordre sur la socket garantit la session), sinon
