@@ -13,6 +13,7 @@ signal net_error(code: String, message: String)
 signal room_list(rooms: Array)
 signal account(info: Dictionary)
 signal profile(info: Dictionary)
+signal friends(data: Dictionary)
 
 const DEFAULT_URL := "wss://doodo.sylvainthomas.fr/ws"
 # Version du protocole — doit coller à protocol.ProtoVersion côté
@@ -158,6 +159,8 @@ func _on_packet(txt: String) -> void:
 			account.emit(data)
 		"profile":
 			profile.emit(data)
+		"friends":
+			friends.emit(data)
 		"room_state":
 			view = data
 			room_state.emit(data)
@@ -221,3 +224,8 @@ func acc_login(email: String, pass_: String) -> void:
 	_send({"type": "login", "email": email, "pass": pass_})
 func acc_logout() -> void: _send({"type": "logout"})
 func acc_profile() -> void: _send({"type": "profile"})
+func friend_add(pseudo: String) -> void: _send({"type": "friend_add", "target": pseudo})
+func friend_accept(id: int) -> void: _send({"type": "friend_accept", "friend": id})
+func friend_remove(id: int) -> void: _send({"type": "friend_remove", "friend": id})
+func friend_invite(id: int) -> void: _send({"type": "friend_invite", "friend": id})
+func friend_list() -> void: _send({"type": "friend_list"})

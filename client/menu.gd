@@ -618,6 +618,10 @@ func _build_ui() -> void:
 	inv_btn.pressed.connect(_invite_modal)
 	lv.add_child(inv_btn)
 
+	var fr_btn := UI.button("AMIS", "btn", true)
+	fr_btn.pressed.connect(_friends_modal)
+	lv.add_child(fr_btn)
+
 	_leave_btn = UI.button("QUITTER", "btn", true)
 	_leave_btn.custom_minimum_size.y = 44
 	_leave_btn.add_theme_font_size_override("font_size", 18)
@@ -830,6 +834,9 @@ func _account_modal() -> void:
 		_acc_send(func() -> void: Net.acc_profile(), status)
 		if Net.account_info.get("avatar", false):
 			_fetch_avatar(av, int(Net.account_info.get("id", 0)))
+		var fr_btn := UI.button("AMIS", "btn", true)
+		fr_btn.pressed.connect(_friends_modal)
+		m.add_child(fr_btn)
 		var av_btn := UI.button("CHANGER D'AVATAR", "btn", true)
 		av_btn.pressed.connect(func() -> void:
 			_pick_avatar(status, func() -> void:
@@ -894,6 +901,132 @@ func _invite_modal() -> void:
 		status.text = "lien copié")
 	m.add_child(copy)
 	m.add_child(status)
+
+# Modale Amis (§2.3) : recherche par pseudo + demandes (entrantes,
+# sortantes) + liste des amis avec présence/stats — et bouton INVITER
+# par ami en ligne quand on est soi-même en salle (§3.1).
+func _friends_modal() -> void:
+	var m := UI.open_modal(self, 560)
+	m.add_child(UI.pix_label("AMIS", 13, UI.BLUE))
+	var status := UI.label("", 15, UI.DIM)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	m.add_child(box)
+	var search_row := HBoxContainer.new()
+	search_row.add_theme_constant_override("separation", 8)
+	search_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var se := _line_edit("Pseudo à ajouter…", 20)
+	se.custom_minimum_size.x = 280
+	search_row.add_child(se)
+	var add := UI.button("AJOUTER", "btn", true)
+	add.pressed.connect(func() -> void:
+		var p := se.text.strip_edges()
+		if p != "":
+			se.clear()
+			Net.friend_add(p))
+	search_row.add_child(add)
+	m.add_child(search_row)
+	m.add_child(status)
+	var rebuild := func(data: Dictionary) -> void:
+		for c in box.get_children():
+			c.queue_free()
+		var in_room := _lobby.visible
+		for r in UI.arr(data.get("requests_in")):
+			var rid := int(r.get("id", 0))
+			var row := _friend_row()
+			row.add_child(UI.label(String(r.get("pseudo", "?")) + " veut être ton ami", 17, UI.BLUE))
+			var ok := UI.button("ACCEPTER", "primary", true)
+			ok.pressed.connect(func() -> void: Net.friend_accept(rid))
+			row.add_child(ok)
+			var no := _x_btn(func() -> void: Net.friend_remove(rid))
+			row.add_child(no)
+			box.add_child(row)
+		for f in UI.arr(data.get("friends")):
+			var fid := int(f.get("id", 0))
+			var pres := String(f.get("presence", "offline"))
+			var row := _friend_row()
+			var name_l := UI.label(String(f.get("pseudo", "?")), 19,
+				UI.GREEN if pres != "offline" else UI.DIM)
+			row.add_child(name_l)
+			var b := _wr_badge(int(f.get("games", 0)), int(f.get("wins", 0)))
+			var det := UI.label("%s · %s · ELO %d" % [
+				b.label, _presence_text(f), int(f.get("elo", 1000))], 14, b.color)
+			det.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+			row.add_child(det)
+			if in_room and pres != "offline":
+				var inv := UI.button("INVITER", "btn", true)
+				inv.pressed.connect(func() -> void: Net.friend_invite(fid))
+				row.add_child(inv)
+			row.add_child(_x_btn(func() -> void: Net.friend_remove(fid)))
+			box.add_child(row)
+		for r in UI.arr(data.get("requests_out")):
+			var rid := int(r.get("id", 0))
+			var row := _friend_row()
+			row.add_child(UI.label(String(r.get("pseudo", "?")) + " — demande envoyée", 15, UI.DIM))
+			row.add_child(_x_btn(func() -> void: Net.friend_remove(rid)))
+			box.add_child(row)
+		if box.get_child_count() == 0:
+			box.add_child(UI.label("Pas encore d'amis — ajoute par pseudo !", 16, UI.DIM))
+	var cb := func(data: Dictionary) -> void: rebuild.call(data)
+	Net.friends.connect(cb)
+	m.tree_exited.connect(func() -> void: Net.friends.disconnect(cb))
+	_acc_send(func() -> void: Net.friend_list(), status)
+
+func _friend_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	return row
+
+func _x_btn(on_press: Callable) -> Button:
+	var x := UI.button("✕", "dudo")
+	x.custom_minimum_size = Vector2(40, 40)
+	x.add_theme_font_size_override("font_size", 16)
+	x.pressed.connect(on_press)
+	return x
+
+func _presence_text(f: Dictionary) -> String:
+	match String(f.get("presence", "offline")):
+		"online":
+			return "en ligne"
+		"lobby":
+			return "en salle %s" % f.get("room", "")
+		"playing":
+			return "en partie %s" % f.get("room", "")
+	return "hors ligne"
+
+# Popup « X t'invite à sa table » — REJOINDRE passe par le flux normal
+# (_pending_code + _connect("join")) comme le bouton de l'accueil.
+func _invite_popup(from: String, code: String) -> void:
+	var m := UI.open_modal(self, 480)
+	m.add_child(UI.pix_label("INVITATION !", 13, UI.ORANGE))
+	var d := UI.label("%s t'invite à sa table %s !" % [from, code], 20, UI.INK, 600)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(d)
+	var join := UI.button("REJOINDRE", "primary", true)
+	join.pressed.connect(func() -> void:
+		m.close()
+		_pending_code = code
+		_connect("join"))
+	m.add_child(join)
+	var no := UI.button("IGNORER", "btn", true)
+	no.pressed.connect(m.close)
+	m.add_child(no)
+
+# Tap sur la chip d'un joueur humain en salle → proposition d'ajout ami.
+func _ask_friend_add(pseudo: String) -> void:
+	var m := UI.open_modal(self, 420)
+	m.add_child(UI.pix_label("AMI", 13, UI.BLUE))
+	m.add_child(UI.label("Ajouter « %s » en ami ?" % pseudo, 20, UI.INK))
+	var ok := UI.button("ENVOYER LA DEMANDE", "primary", true)
+	ok.pressed.connect(func() -> void:
+		m.close()
+		Net.friend_add(pseudo))
+	m.add_child(ok)
+	var no := UI.button("ANNULER", "btn", true)
+	no.pressed.connect(m.close)
+	m.add_child(no)
 
 # Feuille de partage Android via JavaClassWrapper — aucun plugin requis.
 # Repli presse-papiers hors Android ou si l'intent échoue.
@@ -1308,6 +1441,17 @@ func _on_view(v: Dictionary) -> void:
 				brow.add_child(x)
 			_bots_box.add_child(brow)
 		else:
+			# Tap sur un joueur humain (pas soi) → ajout ami (§2.3). Soi =
+			# id membre == jeton ; les serveurs sans PlayerView.id comparent
+			# le pseudo affiché.
+			var pid := String(p.get("id", ""))
+			var is_self: bool = pid == Net.token or \
+				(pid == "" and p.get("name") == _name_edit.text)
+			if not is_self:
+				var pname := String(p.get("name", ""))
+				chip.gui_input.connect(func(ev: InputEvent) -> void:
+					if UI.tap(ev):
+						_ask_friend_add(pname))
 			var cc := CenterContainer.new()
 			cc.add_child(chip)
 			_players_box.add_child(cc)
@@ -1387,6 +1531,14 @@ func _on_notice(d: Dictionary) -> void:
 			var msg := "%s : %s" % [d.get("from", "?"), UI.chat_text(d.get("text", ""))]
 			_set_status(msg, UI.BLUE_DK)
 			_chat_append(msg)
+		"friend_request":
+			_set_status("%s veut être ton ami !" % d.get("from", "?"), UI.BLUE_DK)
+		"friend_accepted":
+			_set_status("%s est désormais ton ami !" % d.get("from", "?"), UI.GREEN)
+		"friend_invite":
+			_invite_popup(d.get("from", "?"), d.get("code", ""))
+		"info":
+			_set_status(d.get("text", ""), UI.DIM)
 
 func _chat_append(msg: String) -> void:
 	var l := UI.label(msg, 20, UI.INK)
