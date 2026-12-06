@@ -79,6 +79,8 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /ws", h.serveWS)
 	mux.HandleFunc("POST /avatar", h.avatarUpload)
 	mux.HandleFunc("GET /avatars/{id}", h.avatarServe)
+	mux.HandleFunc("GET /join/{code}", h.joinPage)
+	mux.HandleFunc("GET /doodo.apk", h.apkServe)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
