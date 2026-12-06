@@ -805,9 +805,16 @@ func _account_modal() -> void:
 			var b := _wr_badge(g, w)
 			badge.text = "— %s —" % b.label
 			badge.add_theme_color_override("font_color", b.color)
-			stats.text = "ELO %d\n%d parties · %d victoires (%.0f%%) · %d podiums\n%d calzas · %d dés perdus" % [
-				s.get("elo", 1000), g, w, 100.0 * w / maxi(g, 1),
-				s.get("podiums", 0), s.get("calzas", 0), s.get("dice_lost", 0)]
+			var places: Array = s.get("places", [])
+			var pct := func(i: int) -> float:
+				return 100.0 * int(places[i] if i < places.size() else 0) / maxi(g, 1)
+			var reste := 0
+			for i in range(3, places.size()):
+				reste += int(places[i])
+			stats.text = "ELO %d\n%d parties\n#1 : %.0f%%   #2 : %.0f%%   #3 : %.0f%%   reste : %.0f%%\n%d calzas · %d dés perdus" % [
+				s.get("elo", 1000), g, pct.call(0), pct.call(1), pct.call(2),
+				100.0 * reste / maxi(g, 1),
+				s.get("calzas", 0), s.get("dice_lost", 0)]
 			stats.add_theme_color_override("font_color", UI.INK)
 			var acct: Dictionary = info.get("account", {})
 			if acct.get("avatar", false):

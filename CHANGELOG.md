@@ -3,7 +3,15 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [Unreleased] — v0.13.2 en préparation
+## [Unreleased] — v0.13.3 en préparation
+
+### Modifié
+- **Profil : distribution des places** au lieu du win rate —
+  « #1 : X% · #2 : Y% · #3 : Z% · reste : W% » (stats.places ajouté
+  au message `profile` ; le badge de statut est conservé, calculé
+  sur le WR en interne).
+
+## [v0.13.2] — 2026-12-03
 
 ### Corrigé
 - **Enchères bots naturelles (#56)** : les relances n'étaient jamais
@@ -22,7 +30,7 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   connecté, les bots finissent la partie en simulation instantanée —
   game_over normal + enregistrement, au lieu d'une annulation.
 
-
+## [v0.13.0] — 2026-12-04
 
 ### Ajouté
 - **Badge de statut (§2.5)** sur le profil, selon le win rate : NOOB /
