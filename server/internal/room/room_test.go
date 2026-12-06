@@ -845,3 +845,41 @@ func TestAbandonedGameSimulated(t *testing.T) {
 		t.Fatalf("placement hors bornes: %d", rec.Players[0].Placement)
 	}
 }
+
+// Régression : les calzas réussis n'étaient jamais comptés — le compteur
+// attendait un EvDieLost après le reveal alors qu'un calza réussi émet
+// EvDieGained/EvStealPending (le challenger ne perd jamais de dé).
+func TestCalzaStatsCounted(t *testing.T) {
+	r, _, _ := newRoom(t)
+	if err := r.Join(&Member{ID: "u2", Name: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.game.Over = true // afterGameEventsLocked prend la branche finished
+	r.afterGameEventsLocked([]game.Event{
+		// Calza réussi du siège 0 : l'enchère 3×4 était exacte.
+		{Type: game.EvReveal, Player: 0, Calza: true,
+			Bid: game.Bid{Quantity: 3, Value: 4}, Count: 3},
+		{Type: game.EvDieGained, Player: 0},
+		// Calza raté du siège 1 : reveal faux → le challenger perd un dé.
+		{Type: game.EvReveal, Player: 1, Calza: true,
+			Bid: game.Bid{Quantity: 5, Value: 2}, Count: 4},
+		{Type: game.EvDieLost, Player: 1},
+		// Dudo du siège 1 : ne doit PAS compter en calza.
+		{Type: game.EvReveal, Player: 1,
+			Bid: game.Bid{Quantity: 2, Value: 6}, Count: 2},
+	})
+	r.mu.Unlock()
+	if r.calzas[0] != 1 {
+		t.Fatalf("calzas[0]=%d, want 1 (calza réussi)", r.calzas[0])
+	}
+	if r.calzas[1] != 0 {
+		t.Fatalf("calzas[1]=%d, want 0 (calza raté + dudo ignorés)", r.calzas[1])
+	}
+	if r.diceLost[1] != 1 {
+		t.Fatalf("diceLost[1]=%d, want 1", r.diceLost[1])
+	}
+}

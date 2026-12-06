@@ -359,20 +359,15 @@ func (r *Room) Act(id string, a game.Action) error {
 // partie et réarme le timer de tour (suspendu pendant la résolution).
 func (r *Room) afterGameEventsLocked(evs []game.Event) {
 	reveal := false
-	calzaChallenger := -1 // siège du calza en attente de verdict (§1.4)
 	for _, e := range evs {
 		if e.Type == game.EvReveal {
 			reveal = true
-			if e.Calza {
-				calzaChallenger = e.Player
+			if e.Calza && e.Count == e.Bid.Quantity {
+				r.calzas[e.Player]++ // calza réussi : l'enchère était exacte (§1.4)
 			}
 		}
 		if e.Type == game.EvDieLost {
 			r.diceLost[e.Player]++
-			if calzaChallenger >= 0 && e.Player != calzaChallenger {
-				r.calzas[calzaChallenger]++ // calza réussi : le perdant n'est pas le challenger
-			}
-			calzaChallenger = -1
 		}
 		if e.Type != game.EvBid {
 			pname := ""

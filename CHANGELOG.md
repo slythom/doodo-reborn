@@ -5,6 +5,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [Unreleased] — v0.13.3 en préparation
 
+### Corrigé
+- **Calzas jamais comptés** : le compteur attendait une perte de dé
+  après le reveal alors qu'un calza réussi émet EvDieGained/EvStealPending
+  — le succès est désormais détecté sur le reveal (enchère exacte).
+  Les calzas passés sont irrécupérables (événements non stockés).
+
 ### Modifié
 - **Profil : distribution des places** au lieu du win rate —
   « #1 : X% · #2 : Y% · #3 : Z% · reste : W% » (stats.places ajouté
