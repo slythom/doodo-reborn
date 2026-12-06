@@ -3,6 +3,16 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.5] — en préparation
+
+### Ajouté
+- **Amis (§2.3)** : bouton AMIS dans le compte et la salle d'attente —
+  ajout par pseudo ou tap sur un joueur en salle, demandes entrantes/
+  sortantes (acceptation requise), liste avec présence (hors ligne /
+  en ligne / en salle / en partie + code), badge WR et ELO. Bouton
+  INVITER par ami en ligne quand on est en salle → notification in-app
+  « X t'invite à sa table » → REJOINDRE.
+
 ## [v0.13.4] — 2026-12-06
 
 ### Ajouté

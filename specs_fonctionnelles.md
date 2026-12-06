@@ -115,7 +115,8 @@ Le créateur de la partie choisit avant le lancement. Les options sont **figées
 - **Badge de statut** (livré v0.13) — palier affiché selon le win rate : <20 % « Noob », 20 « Pas ouf », 30 « OK », 40 « Bien ! », 50 « Archi propre », 60 « Chaud patate », 70 « ELITE », 80 « Gobelet d'or », ≥90 « Tricheur éhonté » ; « Nouveau » à 0 partie.
 - **ELO** (livré v0.12) : base 1000, K=32, score = part de sièges battus `1 − (placement−1)/(n−1)` — parties **classées uniquement** ; pas de pondération par le niveau des adversaires pour l'instant (à raffiner v1 si besoin).
 - Les parties **non classées** (mode dieu, ou règle perso `ranked_safe: false`) sont **exclues purement** des stats — pas de compartiment séparé. *(Elles sont enregistrées avec `ranked=0` : comptées dans les totaux affichés — parties, places, calzas — mais ignorées par l'ELO.)*
-- Reste v1 : historique détaillé des parties, liste d'amis + invitations directes, badges/succès.
+- **Amis** (livré v0.13.5) : ajout par pseudo ou tap sur un joueur en salle, demandes avec acceptation (entrantes/sortantes), liste avec présence (hors ligne / en ligne / en salle / en partie + code de salle), badge WR et ELO par ami. **Invitation directe** : bouton INVITER par ami en ligne quand on est en salle → notification in-app chez lui → REJOINDRE.
+- Reste v1 : historique détaillé des parties, badges/succès.
 
 ---
 
@@ -128,7 +129,7 @@ Trois points d'entrée, tous disponibles en v1 :
 - Un joueur **crée** une table : il choisit les options (§1.3), le système génère un **code à 6 caractères** tirés de `A-Z2-9` privé de `I/O/0/1` (anti-ambiguïté), insensible à la casse — ex. `X4KPD2` — et un lien partageable `https://<domaine>/join/XXXXXX` (livré v0.13.4 — voir niveau 2 ci-dessous).
 - La table porte automatiquement le nom **« Table de \<pseudo du créateur\> »**.
 - Les amis rejoignent via le code ou le lien : le lien ouvre une **page web** (code affiché, état de la salle, copie presse-papiers, téléchargement de l'APK pour qui n'a pas l'app) ; dans l'app on rejoint par le code. **Niveau 2 (restant)** : Android App Links — le lien ouvre directement l'app et rejoint la salle ; nécessite le build gradle (intent-filter https + `assetlinks.json`).
-- **Invitation** : bouton « INVITER » en salle d'attente → feuille de partage Android (WhatsApp, SMS…) ou copie du lien.
+- **Invitation** : bouton « INVITER » en salle d'attente → feuille de partage Android (WhatsApp, SMS…) ou copie du lien ; les **amis en ligne** sont invitables directement in-app (modale AMIS, notification + bouton REJOINDRE chez l'invité — livré v0.13.5).
 - Le créateur lance la partie quand il veut, dès **≥ 2 joueurs** — les bots comptant dans le total (minimum donc : 1 humain + 1 bot). La partie démarre avec les joueurs présents ; les places vides ne sont pas recomblées automatiquement (le créateur ajoute les bots manuellement).
 - **Salle pleine** (nombre max atteint) : le visiteur reçoit « salle pleine » + bouton « Regarder en spectateur » si la partie est en cours ; sinon simple erreur.
 - **Joueurs expulsés** : le code/lien ne fonctionne plus pour eux pour la durée de la table.

@@ -55,6 +55,11 @@ ferme la connexion.
 | `login` | `email`, `password` | Connexion : lie le jeton au compte (idempotent) |
 | `logout` | — | Délie le jeton du compte (la session devient invité) |
 | `profile` | — | Demande les stats du compte (`profile` en réponse ; refus `guest` pour un invité) |
+| `friend_add` | `target` = pseudo | Demande d'ami (acceptation requise ; notifie la cible si connectée) |
+| `friend_accept` | `friend` = id compte | Accepte une demande entrante |
+| `friend_remove` | `friend` = id compte | Retire un ami ou annule/refuse une demande |
+| `friend_list` | — | Demande la liste (`friends` en réponse) |
+| `friend_invite` | `friend` = id compte | Invite un ami en ligne dans sa salle (notice `friend_invite` chez lui) |
 
 ### `options` (objet `set_options`, présent dans `room_state`)
 
@@ -91,10 +96,11 @@ validation (`error`).
 | `welcome` | `{token, name, account?}` | Après `hello` — **le client doit persister `token`** (il peut différer de celui envoyé : collision ou jeton neuf). `account` présent si le jeton est lié à un compte : `{id, pseudo, email, avatar}` |
 | `account` | `{id, pseudo, email, avatar}` ou `{}` | Réponse à `register`/`login`/`logout` — `{}` = déconnecté |
 | `profile` | `{account, stats}` | Stats du compte : `{games, wins, podiums, dice_lost, calzas, elo, places}` — `places[i]` = nb de fois au placement i+1 |
+| `friends` | `{friends, requests_in, requests_out}` | Liste d'amis — `friends[i]` = `{id, pseudo, presence, room?, games, wins, elo}` (`presence` : `offline`/`online`/`lobby`/`playing`, `room` = code de la salle) ; `requests_in`/`requests_out` = `{id, pseudo}`. Poussé à jour après chaque mutation |
 | `room_state` | `View` | Snapshot **complet** de la salle, à chaque changement (jointure, options, manche, enchère…) |
 | `events` | `{events: [Event]}` | Événements de partie (enchère, révélation, perte de dé, fin) — déclenchent animations/SFX |
 | `room_list` | `{rooms: [RoomSummary]}` | Réponse à `list_rooms` |
-| `notice` | `{kind, from?, text?, target?, from_seat?}` | Annonces : `kicked`, `room_closed`, `chat`, `emote`, `info` |
+| `notice` | `{kind, from?, text?, target?, from_seat?, code?}` | Annonces : `kicked`, `room_closed`, `chat`, `emote`, `info`, `friend_request`, `friend_accepted`, `friend_invite` (`code` = salle pour `friend_invite`) |
 | `error` | `{code, message}` | Action refusée/invalide |
 
 ### `View` (`room_state`) — champs notables
