@@ -3,7 +3,7 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [v0.13.5] — en préparation
+## [v0.13.5] — 2026-12-06
 
 ### Ajouté
 - **Amis (§2.3)** : bouton AMIS dans le compte et la salle d'attente —

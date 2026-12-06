@@ -1449,6 +1449,7 @@ func _on_view(v: Dictionary) -> void:
 				(pid == "" and p.get("name") == _name_edit.text)
 			if not is_self:
 				var pname := String(p.get("name", ""))
+				chip.mouse_filter = Control.MOUSE_FILTER_STOP
 				chip.gui_input.connect(func(ev: InputEvent) -> void:
 					if UI.tap(ev):
 						_ask_friend_add(pname))
