@@ -3,7 +3,7 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [Unreleased] — v0.13.3 en préparation
+## [v0.13.3] — 2026-12-06
 
 ### Corrigé
 - **Calzas jamais comptés** : le compteur attendait une perte de dé
