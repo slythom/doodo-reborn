@@ -899,17 +899,18 @@ func _invite_modal() -> void:
 # Repli presse-papiers hors Android ou si l'intent échoue.
 func _share_text(text: String, status: Label) -> void:
 	if OS.get_name() == "Android":
-		var Intent := JavaClassWrapper.wrap("android.content.Intent")
-		var send: JavaObject = Intent.new()
-		var activity: JavaObject = null
-		if send != null:
+		var rt = Engine.get_singleton("AndroidRuntime")
+		var activity = rt.getActivity() if rt else null
+		var Intent = JavaClassWrapper.wrap("android.content.Intent")
+		var send = Intent.Intent() if Intent else null # constructeur = méthode du nom de la classe
+		if activity != null and send != null:
 			send.setAction(Intent.ACTION_SEND)
 			send.setType("text/plain")
 			send.putExtra(Intent.EXTRA_TEXT, text)
-			var Godot := JavaClassWrapper.wrap("org.godotengine.godot.Godot")
-			activity = Godot.getActivity()
-		if send != null and activity != null:
-			activity.startActivity(Intent.createChooser(send, "Inviter des joueurs"))
+			var chooser = Intent.createChooser(send, "Inviter des joueurs")
+			var run = rt.createRunnableFromGodotCallable(func():
+				activity.startActivity(chooser))
+			activity.runOnUiThread(run)
 			return
 	DisplayServer.clipboard_set(text)
 	status.text = "partage indisponible — message copié"
