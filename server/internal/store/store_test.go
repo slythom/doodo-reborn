@@ -143,6 +143,15 @@ func TestStatsAndClaim(t *testing.T) {
 	if st.Games != 3 || st.Wins != 2 || st.Podiums != 2 {
 		t.Fatalf("stats: %+v", st)
 	}
+	wantPlaces := []int{2, 0, 0, 1, 0, 0}
+	if len(st.Places) != len(wantPlaces) {
+		t.Fatalf("places: %v", st.Places)
+	}
+	for i := range wantPlaces {
+		if st.Places[i] != wantPlaces[i] {
+			t.Fatalf("places: %v, attendu %v", st.Places, wantPlaces)
+		}
+	}
 	if st.Elo != 1000 {
 		t.Fatalf("elo attendu 1000 (+16−16, non classée ignorée), got %d", st.Elo)
 	}

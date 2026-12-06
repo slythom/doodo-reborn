@@ -60,10 +60,11 @@ type GameRecord struct {
 type Stats struct {
 	Games    int
 	Wins     int
-	Podiums  int // placement ≤ 3
+	Podiums  int    // placement ≤ 3
 	DiceLost int
 	Calzas   int
-	Elo      int // 1000 + Σ 32·(score−0.5), score = 1−(placement−1)/(n−1)
+	Elo      int    // 1000 + Σ 32·(score−0.5), score = 1−(placement−1)/(n−1)
+	Places   []int  // Places[i] = nb de fois placement i+1 (6 sièges max)
 }
 
 type Store struct {
@@ -378,6 +379,31 @@ func (s *Store) Stats(accountID int64) (Stats, error) {
 		accountID, accountID).
 		Scan(&st.Games, &st.Wins, &st.Podiums, &st.DiceLost, &st.Calzas)
 	if err != nil {
+		return st, err
+	}
+	// Distribution des placements (profil : #1/#2/#3/reste).
+	st.Places = make([]int, 6)
+	pr, err := s.db.Query(`
+		SELECT p.placement, COUNT(*)
+		FROM participations p
+		WHERE p.account_id = ?
+		   OR p.token IN (SELECT token FROM auth_tokens WHERE account_id = ?)
+		GROUP BY p.placement`,
+		accountID, accountID)
+	if err != nil {
+		return st, err
+	}
+	defer func() { _ = pr.Close() }()
+	for pr.Next() {
+		var place, n int
+		if err := pr.Scan(&place, &n); err != nil {
+			return st, err
+		}
+		if place >= 1 && place <= len(st.Places) {
+			st.Places[place-1] = n
+		}
+	}
+	if err := pr.Err(); err != nil {
 		return st, err
 	}
 	// ELO : K=32, score = part de sièges battus — 1ʳᵉ/6 = 1.0, 6ᵉ/6 = 0.

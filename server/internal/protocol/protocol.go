@@ -119,12 +119,13 @@ type AccountInfo struct {
 
 // StatsInfo : agrégats du profil (§2.4) — parties classées et autres.
 type StatsInfo struct {
-	Games    int `json:"games"`
-	Wins     int `json:"wins"`
-	Podiums  int `json:"podiums"`
-	DiceLost int `json:"dice_lost"`
-	Calzas   int `json:"calzas"`
-	Elo      int `json:"elo"`
+	Games    int   `json:"games"`
+	Wins     int   `json:"wins"`
+	Podiums  int   `json:"podiums"`
+	DiceLost int   `json:"dice_lost"`
+	Calzas   int   `json:"calzas"`
+	Elo      int   `json:"elo"`
+	Places   []int `json:"places"` // places[i] = nb de fois placement i+1
 }
 
 // ProfileInfo : réponse au message "profile" — compte + stats.

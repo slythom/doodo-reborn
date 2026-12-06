@@ -196,6 +196,7 @@ func (h *Hub) profile(c *conn, s *session) {
 		Stats: protocol.StatsInfo{
 			Games: st.Games, Wins: st.Wins, Podiums: st.Podiums,
 			DiceLost: st.DiceLost, Calzas: st.Calzas, Elo: st.Elo,
+			Places: st.Places,
 		},
 	}})
 }
