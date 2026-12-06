@@ -3,7 +3,7 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [Unreleased] — v0.13.4 en préparation
+## [v0.13.4] — 2026-12-06
 
 ### Ajouté
 - **Invitation par lien** : bouton INVITER en salle d'attente → feuille
