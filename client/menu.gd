@@ -69,6 +69,9 @@ func _ready() -> void:
 		if not Net.account_info.is_empty():
 			_name_edit.text = String(Net.account_info.get("pseudo", ""))
 			Net.last_name = _name_edit.text
+			# Récupère aussi friends_data pour le badge AMIS (#58) : le
+			# serveur ne pousse la liste qu'après mutation ou demande.
+			Net.friend_list()
 		match _pending:
 			"create": Net.create_room()
 			"join": Net.join_room(_pending_code)
@@ -82,13 +85,16 @@ func _ready() -> void:
 			_pending_acc = Callable()
 			cb.call())
 	Net.room_state.connect(_on_view)
-	Net.account.connect(func(_i: Dictionary) -> void:
+	Net.account.connect(func(i: Dictionary) -> void:
 		if is_instance_valid(_acct_lbl):
 			_acct_lbl.text = _acct_text()
-		# Login/register : le pseudo du compte remplace le nom invité.
-		if not Net.account_info.is_empty():
+		# Login/register : le pseudo du compte remplace le nom invité, et
+		# on peuple friends_data pour le badge AMIS (#58) — le serveur ne
+		# pousse la liste qu'après mutation ou demande explicite.
+		if not i.is_empty():
 			_name_edit.text = String(Net.account_info.get("pseudo", ""))
-			Net.last_name = _name_edit.text)
+			Net.last_name = _name_edit.text
+			Net.friend_list())
 	Net.net_error.connect(func(c: String, m: String) -> void:
 		_set_status("[%s] %s" % [c, m])
 		UI.toast(self, m, "err") # visible aussi en salle/sous les modales
@@ -104,6 +110,7 @@ func _ready() -> void:
 			_on_view(Net.view))
 	Net.connection_closed.connect(func() -> void: _set_status("connexion perdue — reconnexion…"))
 	Net.notice_msg.connect(_on_notice)
+	Net.friends.connect(func(_d: Dictionary) -> void: _update_amis_badges())
 	Net.room_list.connect(_on_room_list)
 	if _name_edit.text == "":
 		_name_edit.text = Net.last_name
@@ -622,6 +629,7 @@ func _build_ui() -> void:
 	var fr_btn := UI.button("AMIS", "btn", true)
 	fr_btn.pressed.connect(_friends_modal)
 	lv.add_child(fr_btn)
+	_amis_badge(fr_btn)
 
 	_leave_btn = UI.button("QUITTER", "btn", true)
 	_leave_btn.custom_minimum_size.y = 44
@@ -838,6 +846,7 @@ func _account_modal() -> void:
 		var fr_btn := UI.button("AMIS", "btn", true)
 		fr_btn.pressed.connect(_friends_modal)
 		m.add_child(fr_btn)
+		_amis_badge(fr_btn)
 		var av_btn := UI.button("CHANGER D'AVATAR", "btn", true)
 		av_btn.pressed.connect(func() -> void:
 			_pick_avatar(status, func() -> void:
@@ -987,6 +996,35 @@ func _friends_modal() -> void:
 	Net.friends.connect(cb)
 	m.tree_exited.connect(func() -> void: Net.friends.disconnect(cb))
 	_acc_send(func() -> void: Net.friend_list(), status)
+
+# Badge de notification (#58) : pastille rouge comptant les demandes
+# d'ami entrantes, posée en haut à droite des boutons AMIS (salle
+# d'attente + modale compte). Alimentée par le push `friends`.
+var _amis_badges: Array[Label] = []
+
+func _amis_badge(btn: Button) -> void:
+	var b := UI.pill("0", UI.RED_DK, Color.WHITE, 13)
+	b.custom_minimum_size = Vector2(22, 22)
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	b.offset_left = -26
+	b.offset_right = -4
+	b.offset_top = -10
+	b.offset_bottom = 12
+	b.visible = false
+	btn.add_child(b)
+	_amis_badges.append(b)
+	_update_amis_badges()
+
+func _update_amis_badges() -> void:
+	var n := UI.arr(Net.friends_data.get("requests_in")).size()
+	for i in range(_amis_badges.size() - 1, -1, -1):
+		var b := _amis_badges[i]
+		if not is_instance_valid(b):
+			_amis_badges.remove_at(i)
+			continue
+		b.visible = n > 0
+		b.text = str(n)
 
 func _friend_row() -> HBoxContainer:
 	var row := HBoxContainer.new()

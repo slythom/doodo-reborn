@@ -32,6 +32,7 @@ var token := ""
 var last_name := ""
 var view := {}
 var account_info := {} # {pseudo, email} quand le jeton est lié à un compte (v1)
+var friends_data := {} # dernier message `friends` reçu (liste + demandes)
 var _was_open := false
 
 func _ready() -> void:
@@ -160,6 +161,7 @@ func _on_packet(txt: String) -> void:
 		"profile":
 			profile.emit(data)
 		"friends":
+			friends_data = data
 			friends.emit(data)
 		"room_state":
 			view = data
