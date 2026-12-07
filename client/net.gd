@@ -229,3 +229,43 @@ func friend_accept(id: int) -> void: _send({"type": "friend_accept", "friend": i
 func friend_remove(id: int) -> void: _send({"type": "friend_remove", "friend": id})
 func friend_invite(id: int) -> void: _send({"type": "friend_invite", "friend": id})
 func friend_list() -> void: _send({"type": "friend_list"})
+
+# ---- Avatars (§2.3) : GET /avatars/{id}.png, cache en mémoire ----
+
+var _avatar_cache := {}   # account_id -> ImageTexture
+var _avatar_pending := {} # account_id -> [TextureRect en attente]
+
+# Télécharge puis applique l'avatar du compte dans `into` (rendu visible
+# à l'arrivée). Appels multiples pour un même compte mutualisés.
+func load_avatar(account_id: int, into: TextureRect) -> void:
+	if account_id <= 0 or not is_instance_valid(into):
+		return
+	if _avatar_cache.has(account_id):
+		into.texture = _avatar_cache[account_id]
+		into.visible = true
+		return
+	if _avatar_pending.has(account_id):
+		_avatar_pending[account_id].append(into)
+		return
+	_avatar_pending[account_id] = [into]
+	var req := HTTPRequest.new()
+	add_child(req)
+	req.request_completed.connect(_on_avatar_done.bind(account_id, req))
+	req.request("%s/avatars/%d.png" % [http_base(), account_id])
+
+func _on_avatar_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArray,
+		account_id: int, req: HTTPRequest) -> void:
+	req.queue_free()
+	var waiting: Array = _avatar_pending.get(account_id, [])
+	_avatar_pending.erase(account_id)
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		return
+	var img := Image.new()
+	if img.load_png_from_buffer(body) != OK:
+		return
+	var tex := ImageTexture.create_from_image(img)
+	_avatar_cache[account_id] = tex
+	for into in waiting:
+		if is_instance_valid(into):
+			into.texture = tex
+			into.visible = true

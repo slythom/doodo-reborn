@@ -383,6 +383,16 @@ static func pill(text: String, bg: Color, fg: Color, size := 20, wght := 800) ->
 static func player_chip(name: String, seat: int, size := 18) -> Label:
 	return pill(name, PLAYER[seat % PLAYER.size()] if seat >= 0 else DIM, Color.WHITE, size)
 
+# TextureRect avatar carré : invisible tant que Net.load_avatar n'a pas
+# livré l'image — les invités/bots n'occupent aucun espace.
+static func avatar_rect(px := 32) -> TextureRect:
+	var t := TextureRect.new()
+	t.custom_minimum_size = Vector2(px, px)
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	t.visible = false
+	return t
+
 # Badge « i » d'information : petit cercle bleu cliquable (les tooltips ne
 # fonctionnent pas au tactile — la description s'affiche en modale).
 static func info_btn() -> Button:

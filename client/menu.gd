@@ -945,6 +945,10 @@ func _friends_modal() -> void:
 			var fid := int(f.get("id", 0))
 			var pres := String(f.get("presence", "offline"))
 			var row := _friend_row()
+			if f.get("avatar", false):
+				var av := UI.avatar_rect(34)
+				row.add_child(av)
+				Net.load_avatar(fid, av)
 			var name_l := UI.label(String(f.get("pseudo", "?")), 19,
 				UI.GREEN if pres != "offline" else UI.DIM)
 			row.add_child(name_l)
@@ -1454,7 +1458,24 @@ func _on_view(v: Dictionary) -> void:
 					if UI.tap(ev):
 						_ask_friend_add(pname))
 			var cc := CenterContainer.new()
-			cc.add_child(chip)
+			var acc := int(p.get("account", 0))
+			if acc > 0:
+				# Compte : avatar + badge de statut autour de la chip (§2.3).
+				var row := HBoxContainer.new()
+				row.add_theme_constant_override("separation", 8)
+				row.alignment = BoxContainer.ALIGNMENT_CENTER
+				if p.get("avatar", false):
+					var av := UI.avatar_rect(34)
+					row.add_child(av)
+					Net.load_avatar(acc, av)
+				row.add_child(chip)
+				var b := _wr_badge(int(p.get("games", 0)), int(p.get("wins", 0)))
+				var bl := UI.label(b.label, 13, b.color)
+				bl.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+				row.add_child(bl)
+				cc.add_child(row)
+			else:
+				cc.add_child(chip)
 			_players_box.add_child(cc)
 		UI.pop_in(chip, idx * 0.08)
 		idx += 1

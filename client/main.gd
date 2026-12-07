@@ -238,7 +238,7 @@ func _build_seats() -> void:
 
 		# Pseudo + compteur : chip colorée + badge circulaire (comme la maquette),
 		# rendus dans un SubViewport affiché en billboard au-dessus du Mii.
-		var bdg := _seat_badge(p.get("name", "?"), p_seat)
+		var bdg := _seat_badge(p)
 		bdg.sprite.position = pos + Vector3(0, 1.86, 0)
 		# Zone cliquable du badge (mode dieu : tap → modale des dés, #20).
 		bdg.hitbox.position = bdg.sprite.position
@@ -247,11 +247,14 @@ func _build_seats() -> void:
 		seat["chip"] = bdg.chip
 
 # Chip pseudo + badge compteur affichés en 2D au-dessus du Mii :
-# un SubViewport rend un HBox [chip][badge] texturé sur un Sprite3D billboard.
-func _seat_badge(p_name: String, p_seat: int) -> Dictionary:
+# un SubViewport rend un VBox [badge][avatar+chip] texturé sur un
+# Sprite3D billboard. L'avatar n'apparaît que pour les comptes (§2.3).
+func _seat_badge(p: Dictionary) -> Dictionary:
+	var p_seat := int(p.get("seat", -1))
+	var p_name := String(p.get("name", "?"))
 	var vp := SubViewport.new()
 	vp.transparent_bg = true
-	vp.size = Vector2i(320, 136)
+	vp.size = Vector2i(420, 136)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	# Badge compteur AU-DESSUS de la pill pseudo, centré.
 	var v := VBoxContainer.new()
@@ -263,7 +266,18 @@ func _seat_badge(p_name: String, p_seat: int) -> Dictionary:
 	v.add_child(badge)
 	var chip := UI.player_chip(p_name, p_seat, 26)
 	chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(chip)
+	var acc := int(p.get("account", 0))
+	if acc > 0 and p.get("avatar", false):
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 8)
+		var av := UI.avatar_rect(40)
+		row.add_child(av)
+		row.add_child(chip)
+		v.add_child(row)
+		Net.load_avatar(acc, av)
+	else:
+		v.add_child(chip)
 	vp.add_child(v)
 	add_child(vp)
 
