@@ -3,6 +3,15 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.6] — en préparation
+
+### Ajouté
+- **Avatar & badge visibles en jeu** : en salle d'attente, les joueurs
+  avec compte affichent leur avatar et leur badge de statut à côté du
+  pseudo ; en partie, l'avatar orne le badge-siège 3D ; la liste d'amis
+  montre aussi les avatars. `PlayerView` expose `account`/`avatar`/
+  `games`/`wins` — images via `GET /avatars/{id}.png` avec cache client.
+
 ## [v0.13.5] — 2026-12-06
 
 ### Ajouté

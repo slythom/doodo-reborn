@@ -116,6 +116,7 @@ Le créateur de la partie choisit avant le lancement. Les options sont **figées
 - **ELO** (livré v0.12) : base 1000, K=32, score = part de sièges battus `1 − (placement−1)/(n−1)` — parties **classées uniquement** ; pas de pondération par le niveau des adversaires pour l'instant (à raffiner v1 si besoin).
 - Les parties **non classées** (mode dieu, ou règle perso `ranked_safe: false`) sont **exclues purement** des stats — pas de compartiment séparé. *(Elles sont enregistrées avec `ranked=0` : comptées dans les totaux affichés — parties, places, calzas — mais ignorées par l'ELO.)*
 - **Amis** (livré v0.13.5) : ajout par pseudo ou tap sur un joueur en salle, demandes avec acceptation (entrantes/sortantes), liste avec présence (hors ligne / en ligne / en salle / en partie + code de salle), badge WR et ELO par ami. **Invitation directe** : bouton INVITER par ami en ligne quand on est en salle → notification in-app chez lui → REJOINDRE.
+- **Avatar & badge visibles aux autres** (livré v0.13.6) : en salle d'attente, les joueurs-comptes affichent avatar + badge de statut à côté de leur pseudo ; en partie, l'avatar orne le badge-siège. `room_state` porte `account`/`avatar`/`games`/`wins` par joueur humain (enrichi dans `emit`, absent pour invités/bots) ; la liste d'amis expose `avatar` — images via `GET /avatars/{id}.png`, cache client.
 - Reste v1 : historique détaillé des parties, badges/succès.
 
 ---

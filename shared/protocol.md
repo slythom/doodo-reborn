@@ -114,7 +114,10 @@ validation (`error`).
     "seat": 0, "name": "sly", "bot": false, "connected": true,
     "dice_count": 5,
     "dice": [1,3,4,4,6],      // présent seulement pour soi (ou tous en god mode)
-    "pub_dice": [3]           // dés dévoilés à tous (règle « Dé public »)
+    "pub_dice": [3],          // dés dévoilés à tous (règle « Dé public »)
+    "account": 1,             // id compte si le joueur en a un → GET /avatars/{id}.png
+    "avatar": true,           // un avatar est enregistré pour ce compte
+    "games": 20, "wins": 9    // stats pour le badge de statut (calculé client)
   }],
   "round": 2, "turn": 1, "bid": {"quantity":4,"value":5}, "bidder": 1,
   "has_bid": true, "palifico": false,
