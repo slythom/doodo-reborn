@@ -576,6 +576,25 @@ func (s *Store) Stats(accountID int64) (Stats, error) {
 	return st, nil
 }
 
+// MiniStats : version légère de Stats pour l'affichage en jeu
+// (badge + avatar dans PlayerView) — une seule requête agrégée +
+// le flag avatar, pas de distribution des placements ni d'ELO.
+func (s *Store) MiniStats(accountID int64) (games, wins int, hasAvatar bool, err error) {
+	err = s.db.QueryRow(`
+		SELECT COUNT(*),
+		       COALESCE(SUM(CASE WHEN p.placement = 1 THEN 1 ELSE 0 END), 0)
+		FROM participations p
+		WHERE p.account_id = ?
+		   OR p.token IN (SELECT token FROM auth_tokens WHERE account_id = ?)`,
+		accountID, accountID).Scan(&games, &wins)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	err = s.db.QueryRow(`SELECT avatar IS NOT NULL FROM accounts WHERE id = ?`,
+		accountID).Scan(&hasAvatar)
+	return games, wins, hasAvatar, err
+}
+
 // isUniqueViolation détecte une contrainte UNIQUE sqlite sur un index
 // dont le nom contient le terme donné.
 func isUniqueViolation(err error, col string) bool {

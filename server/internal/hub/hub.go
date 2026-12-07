@@ -597,12 +597,26 @@ func (h *Hub) matchmakeLocked() {
 // emit est injectée dans chaque room : to = member IDs, vide = broadcast
 // à tous les membres de la room.
 func (h *Hub) emit(to []string, env protocol.Envelope) {
+	h.mu.Lock()
+	// Enrichissement compte (§2.3 : avatar + badge en jeu) — fait ici car
+	// viewForLocked ne connaît pas les sessions. Chaque envoi porte un
+	// View propre au destinataire : la mutation est sans risque.
+	if h.store != nil && env.Type == "room_state" {
+		if v, ok := env.Data.(*protocol.View); ok {
+			for i := range v.Players {
+				p := &v.Players[i]
+				if !p.Bot {
+					p.Account, p.Avatar, p.Games, p.Wins = h.playerMetaLocked(p.ID)
+				}
+			}
+		}
+	}
 	buf, err := json.Marshal(env)
 	if err != nil {
 		slog.Error("marshal", "err", err)
+		h.mu.Unlock()
 		return
 	}
-	h.mu.Lock()
 	defer h.mu.Unlock()
 	for _, id := range to {
 		if c := h.conns[id]; c != nil {
@@ -612,6 +626,20 @@ func (h *Hub) emit(to []string, env protocol.Envelope) {
 			}
 		}
 	}
+}
+
+// playerMetaLocked : identité compte d'un membre pour la vue
+// (avatar + badge de statut en jeu). Appelée sous h.mu depuis emit.
+func (h *Hub) playerMetaLocked(memberID string) (accountID int64, avatar bool, games, wins int) {
+	s := h.sessions[memberID]
+	if s == nil || s.accountID == 0 {
+		return 0, false, 0, 0
+	}
+	g, w, av, err := h.store.MiniStats(s.accountID)
+	if err != nil {
+		return 0, false, 0, 0
+	}
+	return s.accountID, av, g, w
 }
 
 func (h *Hub) deliver(c *conn, env protocol.Envelope) {

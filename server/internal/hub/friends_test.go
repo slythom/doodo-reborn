@@ -87,3 +87,56 @@ func TestFriendsFlow(t *testing.T) {
 	}
 }
 
+
+// Le room_state expose l'identité compte des joueurs humains
+// (account/avatar/games/wins) pour l'affichage avatar+badge en jeu.
+func TestPlayerViewAccountMeta(t *testing.T) {
+	st := openStore(t)
+	h := New(st)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	alice := dial(t, wsURL)
+	defer alice.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, alice, "alice")
+	alice.send(t, map[string]any{"type": "register", "name": "alice", "email": "a@x.fr", "pass": "motdepasse42"})
+	acc := decode[protocol.AccountInfo](t, alice.recv(t, "account", 5*time.Second))
+
+	alice.send(t, map[string]any{"type": "create"})
+	v := decode[protocol.View](t, alice.recv(t, "room_state", 3*time.Second))
+	if len(v.Players) != 1 || v.Players[0].Account != acc.ID {
+		t.Fatalf("account attendu %d : %+v", acc.ID, v.Players)
+	}
+	if v.Players[0].Avatar {
+		t.Fatal("avatar ne devrait pas être présent sans upload")
+	}
+
+	// Upload d'un avatar → le flag remonte dans la vue suivante.
+	if err := st.SetAvatar(acc.ID, []byte("fakepng")); err != nil {
+		t.Fatal(err)
+	}
+	bob := dial(t, wsURL)
+	defer bob.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, bob, "bob")
+	bob.send(t, map[string]any{"type": "join", "code": v.Code})
+	v2 := decode[protocol.View](t, bob.recv(t, "room_state", 3*time.Second))
+	var foundAlice, foundBob bool
+	for _, p := range v2.Players {
+		if p.Account == acc.ID {
+			foundAlice = true
+			if !p.Avatar {
+				t.Fatal("avatar attendu après upload")
+			}
+		}
+		if p.Name == "bob" {
+			foundBob = true
+			if p.Account != 0 || p.Avatar {
+				t.Fatalf("invité ne devrait pas avoir de meta compte : %+v", p)
+			}
+		}
+	}
+	if !foundAlice || !foundBob {
+		t.Fatalf("joueurs manquants : %+v", v2.Players)
+	}
+}

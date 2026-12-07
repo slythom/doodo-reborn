@@ -159,6 +159,7 @@ type FriendInfo struct {
 	Pseudo   string `json:"pseudo"`
 	Presence string `json:"presence"` // "offline" | "online" | "lobby" | "playing"
 	Room     string `json:"room,omitempty"`
+	Avatar   bool   `json:"avatar,omitempty"` // → GET /avatars/{id}.png
 	Games    int    `json:"games"`
 	Wins     int    `json:"wins"`
 	Elo      int    `json:"elo"`
@@ -188,6 +189,12 @@ type PlayerView struct {
 	DiceCount int    `json:"dice_count"`
 	Dice      []int  `json:"dice,omitempty"`     // valeurs : soi-même, ou tous en god mode
 	PubDice   []int  `json:"pub_dice,omitempty"` // dés dévoilés à tous (règle perso, §1.5)
+	// Compte lié (§2.2/§2.3) — rempli par le hub via Room.Meta pour les
+	// joueurs humains ; absent (0/false) pour invités et bots.
+	Account int64 `json:"account,omitempty"` // id compte → GET /avatars/{id}.png
+	Avatar  bool  `json:"avatar,omitempty"`
+	Games   int   `json:"games,omitempty"` // badge de statut calculé côté client
+	Wins    int   `json:"wins,omitempty"`
 }
 
 type View struct {
