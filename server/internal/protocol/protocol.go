@@ -149,6 +149,7 @@ type Notice struct {
 	Target   string `json:"target,omitempty"`    // siège cible (emote)
 	FromSeat *int   `json:"from_seat,omitempty"` // siège émetteur (emote ; -1 = spectateur)
 	Code     string `json:"code,omitempty"`      // salle (friend_invite)
+	Friend   int64  `json:"friend,omitempty"`    // id du compte émetteur (friend_request/accepted)
 }
 
 // ---- Amis (§2.3) ----

@@ -104,7 +104,7 @@ validation (`error`).
 | `room_state` | `View` | Snapshot **complet** de la salle, à chaque changement (jointure, options, manche, enchère…) |
 | `events` | `{events: [Event]}` | Événements de partie (enchère, révélation, perte de dé, fin) — déclenchent animations/SFX |
 | `room_list` | `{rooms: [RoomSummary]}` | Réponse à `list_rooms` |
-| `notice` | `{kind, from?, text?, target?, from_seat?, code?}` | Annonces : `kicked`, `room_closed`, `chat`, `emote`, `info`, `friend_request`, `friend_accepted`, `friend_invite` (`code` = salle pour `friend_invite`) |
+| `notice` | `{kind, from?, text?, target?, from_seat?, code?, friend?}` | Annonces : `kicked`, `room_closed`, `chat`, `emote`, `info`, `friend_request`, `friend_accepted`, `friend_invite` (`code` = salle pour `friend_invite` ; `friend` = id compte pour `friend_request`/`friend_accepted`) |
 | `error` | `{code, message}` | Action refusée/invalide |
 
 ### `View` (`room_state`) — champs notables

@@ -152,7 +152,7 @@ func (h *Hub) friendAdd(c *conn, s *session, m protocol.ClientMsg) {
 			kind = "friend_accepted"
 		}
 		h.deliver(tc, protocol.Envelope{Type: "notice", Data: protocol.Notice{
-			Kind: kind, From: s.name,
+			Kind: kind, From: s.name, Friend: aid,
 		}})
 	}
 	h.friendList(c, s)
@@ -198,7 +198,7 @@ func (h *Hub) friendMutate(c *conn, s *session, otherID int64, op string) {
 		h.mu.Unlock()
 		if tc != nil {
 			h.deliver(tc, protocol.Envelope{Type: "notice", Data: protocol.Notice{
-				Kind: "friend_accepted", From: s.name,
+				Kind: "friend_accepted", From: s.name, Friend: aid,
 			}})
 		}
 	}

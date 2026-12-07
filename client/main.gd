@@ -447,6 +447,7 @@ func _god_confirm() -> void:
 	_god_done = view.get("round", 0)
 	god_bar.visible = false
 	Net.god_dice(dice)
+	_set_status("Tirage imposé")
 
 func _player_by_seat(seat: int) -> Dictionary:
 	for p in UI.arr(view.get("players")):
@@ -871,7 +872,8 @@ func _admin_modal() -> void:
 			kick.add_theme_font_size_override("font_size", 20)
 			kick.pressed.connect(func() -> void:
 				Net.admin_kick(pid)
-				m.close())
+				m.close()
+				_set_status("Expulsion demandée"))
 			row.add_child(kick)
 	var row2 := HBoxContainer.new()
 	row2.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -881,7 +883,8 @@ func _admin_modal() -> void:
 		var res := UI.button("RÉSOUDRE", "primary", true)
 		res.pressed.connect(func() -> void:
 			Net.admin_resolve()
-			m.close())
+			m.close()
+			_set_status("Résolution forcée"))
 		row2.add_child(res)
 	var end := UI.button("TERMINER", "dudo", true)
 	end.pressed.connect(func() -> void:
@@ -923,7 +926,8 @@ func _admin_dice_modal(seat: int, p: Dictionary) -> void:
 		for di in icons:
 			dice.append(di.value)
 		Net.admin_dice(seat, dice)
-		m.close())
+		m.close()
+		_set_status("Tirage imposé à %s" % String(p.get("name", "?"))))
 	m.add_child(ok)
 
 func _admin_end_confirm() -> void:
@@ -944,7 +948,8 @@ func _admin_end_confirm() -> void:
 	var go := UI.button("TERMINER", "dudo", true)
 	go.pressed.connect(func() -> void:
 		Net.admin_end()
-		m.close())
+		m.close()
+		_set_status("Salle clôturée"))
 	row.add_child(go)
 
 func _set_status(t: String) -> void:

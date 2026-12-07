@@ -379,6 +379,35 @@ static func pill(text: String, bg: Color, fg: Color, size := 20, wght := 800) ->
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return l
 
+# Toast éphémère haut-centre pour les confirmations silencieuses (envoi
+# d'une demande d'ami, action admin…) — "ok" vert, "err" rouge, "info"
+# neutre. Auto-destruction ; ignorer les taps (simple retour visuel).
+static func toast(parent: Node, text: String, kind := "ok") -> void:
+	var bg := GREEN_DK
+	var fg := Color.WHITE
+	match kind:
+		"err":
+			bg = RED_DK
+		"info":
+			bg = PANEL
+			fg = INK
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	cc.offset_top = 70
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var p := pill(text, bg, fg, 18)
+	cc.add_child(p)
+	parent.add_child(cc)
+	var tw := p.create_tween()
+	if reduce_anim:
+		tw.tween_interval(2.2)
+	else:
+		p.modulate.a = 0
+		tw.tween_property(p, "modulate:a", 1.0, 0.15)
+		tw.tween_interval(1.8)
+		tw.tween_property(p, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(cc.queue_free)
+
 # Chip joueur à la couleur Wii de son siège (pseudo blanc).
 static func player_chip(name: String, seat: int, size := 18) -> Label:
 	return pill(name, PLAYER[seat % PLAYER.size()] if seat >= 0 else DIM, Color.WHITE, size)

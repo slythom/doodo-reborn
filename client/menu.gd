@@ -91,6 +91,7 @@ func _ready() -> void:
 			Net.last_name = _name_edit.text)
 	Net.net_error.connect(func(c: String, m: String) -> void:
 		_set_status("[%s] %s" % [c, m])
+		UI.toast(self, m, "err") # visible aussi en salle/sous les modales
 		# §2.1 : pseudo refusé — on pré-remplit le champ avec la suggestion.
 		if (c == "name_taken" or c == "pseudo_taken") and "suggestion: " in m:
 			_name_edit.text = m.split("suggestion: ")[1]
@@ -923,7 +924,8 @@ func _friends_modal() -> void:
 		var p := se.text.strip_edges()
 		if p != "":
 			se.clear()
-			Net.friend_add(p))
+			Net.friend_add(p)
+			UI.toast(self, "Demande envoyée à « %s »" % p))
 	search_row.add_child(add)
 	m.add_child(search_row)
 	m.add_child(status)
@@ -936,9 +938,13 @@ func _friends_modal() -> void:
 			var row := _friend_row()
 			row.add_child(UI.label(String(r.get("pseudo", "?")) + " veut être ton ami", 17, UI.BLUE))
 			var ok := UI.button("ACCEPTER", "primary", true)
-			ok.pressed.connect(func() -> void: Net.friend_accept(rid))
+			ok.pressed.connect(func() -> void:
+				Net.friend_accept(rid)
+				UI.toast(self, "Ami ajouté !"))
 			row.add_child(ok)
-			var no := _x_btn(func() -> void: Net.friend_remove(rid))
+			var no := _x_btn(func() -> void:
+				Net.friend_remove(rid)
+				UI.toast(self, "Demande refusée", "err"))
 			row.add_child(no)
 			box.add_child(row)
 		for f in UI.arr(data.get("friends")):
@@ -959,15 +965,21 @@ func _friends_modal() -> void:
 			row.add_child(det)
 			if in_room and pres != "offline":
 				var inv := UI.button("INVITER", "btn", true)
-				inv.pressed.connect(func() -> void: Net.friend_invite(fid))
+				inv.pressed.connect(func() -> void:
+					Net.friend_invite(fid)
+					UI.toast(self, "Invitation envoyée"))
 				row.add_child(inv)
-			row.add_child(_x_btn(func() -> void: Net.friend_remove(fid)))
+			row.add_child(_x_btn(func() -> void:
+				Net.friend_remove(fid)
+				UI.toast(self, "Ami supprimé", "err")))
 			box.add_child(row)
 		for r in UI.arr(data.get("requests_out")):
 			var rid := int(r.get("id", 0))
 			var row := _friend_row()
 			row.add_child(UI.label(String(r.get("pseudo", "?")) + " — demande envoyée", 15, UI.DIM))
-			row.add_child(_x_btn(func() -> void: Net.friend_remove(rid)))
+			row.add_child(_x_btn(func() -> void:
+				Net.friend_remove(rid)
+				UI.toast(self, "Demande annulée", "info")))
 			box.add_child(row)
 		if box.get_child_count() == 0:
 			box.add_child(UI.label("Pas encore d'amis — ajoute par pseudo !", 16, UI.DIM))
@@ -999,6 +1011,28 @@ func _presence_text(f: Dictionary) -> String:
 			return "en partie %s" % f.get("room", "")
 	return "hors ligne"
 
+# Popup « X veut être ton ami » — la demande en attente reste visible
+# dans AMIS si la popup est ignorée.
+func _friend_request_popup(from: String, fid: int) -> void:
+	var m := UI.open_modal(self, 480)
+	m.add_child(UI.pix_label("DEMANDE D'AMI", 13, UI.BLUE))
+	var d := UI.label("%s veut être ton ami !" % from, 20, UI.INK, 600)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(d)
+	var ok := UI.button("ACCEPTER", "primary", true)
+	ok.pressed.connect(func() -> void:
+		m.close()
+		Net.friend_accept(fid)
+		UI.toast(self, "Ami ajouté !"))
+	m.add_child(ok)
+	var no := UI.button("REFUSER", "btn", true)
+	no.pressed.connect(func() -> void:
+		m.close()
+		Net.friend_remove(fid)
+		UI.toast(self, "Demande refusée", "err"))
+	m.add_child(no)
+
 # Popup « X t'invite à sa table » — REJOINDRE passe par le flux normal
 # (_pending_code + _connect("join")) comme le bouton de l'accueil.
 func _invite_popup(from: String, code: String) -> void:
@@ -1026,7 +1060,8 @@ func _ask_friend_add(pseudo: String) -> void:
 	var ok := UI.button("ENVOYER LA DEMANDE", "primary", true)
 	ok.pressed.connect(func() -> void:
 		m.close()
-		Net.friend_add(pseudo))
+		Net.friend_add(pseudo)
+		UI.toast(self, "Demande envoyée à « %s »" % pseudo))
 	m.add_child(ok)
 	var no := UI.button("ANNULER", "btn", true)
 	no.pressed.connect(m.close)
@@ -1554,7 +1589,7 @@ func _on_notice(d: Dictionary) -> void:
 			_set_status(msg, UI.BLUE_DK)
 			_chat_append(msg)
 		"friend_request":
-			_set_status("%s veut être ton ami !" % d.get("from", "?"), UI.BLUE_DK)
+			_friend_request_popup(String(d.get("from", "?")), int(d.get("friend", 0)))
 		"friend_accepted":
 			_set_status("%s est désormais ton ami !" % d.get("from", "?"), UI.GREEN)
 		"friend_invite":
