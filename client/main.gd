@@ -858,7 +858,9 @@ func _admin_modal() -> void:
 		row.add_child(nm)
 		var seat: int = p.get("seat", -1)
 		var pd: Dictionary = p.duplicate()
-		if playing and seat >= 0:
+		# Pas de DÉS sur sa propre ligne : ses dés se fixent via le mode
+		# dieu (barre dédiée), le panneau ne sert qu'aux autres joueurs.
+		if playing and seat >= 0 and seat != int(view.get("your_seat", -1)):
 			var dice_btn := UI.button("DÉS", "btn")
 			dice_btn.custom_minimum_size = Vector2(0, 40)
 			dice_btn.pressed.connect(func() -> void: _admin_dice_modal(seat, pd))

@@ -32,6 +32,7 @@ var (
 	ErrNoSuchTarget   = errors.New("room: cible introuvable")
 	ErrPlayersOnly    = errors.New("room: action réservée aux joueurs")
 	ErrCannotKickSelf = errors.New("room: l'hôte ne peut pas s'expulser")
+	ErrSelfDice       = errors.New("room: pour tes propres dés, active le mode dieu (salle privée)")
 	ErrBadOptions     = errors.New("room: options manquantes")
 	ErrTooManyPresent = errors.New("room: plus de joueurs présents que le maximum demandé")
 	ErrTooLate        = errors.New("room: tirage lancé — une enchère est déjà posée")
@@ -646,6 +647,11 @@ func (r *Room) AdminDice(byID string, seat int, dice []int) error {
 	if seat < 0 || seat >= len(r.game.Players) || !r.game.Players[seat].Alive {
 		return ErrNoSuchPlayer
 	}
+	// Ses propres dés : réservés au mode dieu (option de table §4.5) —
+	// le panneau admin ne sert qu'aux autres joueurs.
+	if r.seatOfLocked(byID) == seat {
+		return ErrSelfDice
+	}
 	if err := r.game.SetDice(seat, dice); err != nil {
 		return err
 	}
@@ -1055,8 +1061,11 @@ func (r *Room) viewForLocked(m *Member) *protocol.View {
 	}
 	// §4.5 : mode dieu (créateur, salle privée) OU pouvoirs admin — les
 	// deux voient tous les gobelets. Admin marche aussi en spectateur.
+	// v.God reste réservé au créateur dieu : il arme la barre de tirage
+	// perso côté client — l'admin ne doit pas en disposer (ses dés se
+	// gèrent via le mode dieu, pas le panneau).
 	godSeeAll := r.IsGodModeCreator(m.ID) || m.Admin
-	v.God = godSeeAll
+	v.God = r.IsGodModeCreator(m.ID)
 	v.Creator = m.ID == r.Creator
 	// Le statut du mode dieu n'est révélé qu'à son bénéficiaire (§4.5) —
 	// les autres membres le voient toujours « off » dans leur vue.
@@ -1064,6 +1073,11 @@ func (r *Room) viewForLocked(m *Member) *protocol.View {
 		v.Options.GodMode = false
 	}
 	for _, p := range r.players {
+		// Un membre expulsé par l'admin disparaît de SA liste : pour les
+		// autres il reste visible comme éliminé/déconnecté (§1.4).
+		if m.Admin && r.kicked[p.ID] {
+			continue
+		}
 		pv := protocol.PlayerView{ID: p.ID, Seat: -1, Name: p.Name, Bot: p.Bot, Connected: p.Connected}
 		if r.seats != nil {
 			seat := r.seatOfLocked(p.ID)

@@ -946,6 +946,26 @@ func TestAdminDice(t *testing.T) {
 	if err := r.AdminDice("u1", 0, []int{1}); err != ErrNotAdmin {
 		t.Fatalf("attendu ErrNotAdmin, got %v", err)
 	}
+	// Ses propres dés : refusés — réservés au mode dieu (§4.5).
+	own := r.seatOfLocked("u2")
+	if err := r.AdminDice("u2", own, []int{6, 6, 6}); err != ErrSelfDice {
+		t.Fatalf("attendu ErrSelfDice, got %v", err)
+	}
+	// La vue admin voit tous les dés mais ne porte pas god=true : pas de
+	// barre de tirage perso côté client.
+	va := r.viewForLocked(r.memberLocked("u2"))
+	if va.God {
+		t.Error("la vue admin ne devrait pas porter god=true")
+	}
+	var sawOther bool
+	for _, p := range va.Players {
+		if p.Seat != own && len(p.Dice) > 0 {
+			sawOther = true
+		}
+	}
+	if !sawOther {
+		t.Error("l'admin devrait voir les dés adverses")
+	}
 }
 
 func TestAdminKickInGame(t *testing.T) {
@@ -960,6 +980,22 @@ func TestAdminKickInGame(t *testing.T) {
 	}
 	if r.game.Players[r.seatOfLocked("u2")].Alive {
 		t.Fatal("u2 devrait être éliminé")
+	}
+	// L'expulsé disparaît de la vue admin, mais reste visible (éliminé)
+	// pour les autres membres.
+	for _, p := range r.viewForLocked(r.memberLocked("u3")).Players {
+		if p.ID == "u2" {
+			t.Error("le joueur expulsé devrait sortir de la vue admin")
+		}
+	}
+	var stillThere bool
+	for _, p := range r.viewForLocked(r.memberLocked("u1")).Players {
+		if p.ID == "u2" {
+			stillThere = true
+		}
+	}
+	if !stillThere {
+		t.Error("la vue normale devrait garder le joueur expulsé (éliminé)")
 	}
 	clk.fire(0) // aucun timer requis — juste cohérence
 }
