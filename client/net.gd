@@ -230,6 +230,15 @@ func friend_remove(id: int) -> void: _send({"type": "friend_remove", "friend": i
 func friend_invite(id: int) -> void: _send({"type": "friend_invite", "friend": id})
 func friend_list() -> void: _send({"type": "friend_list"})
 
+# ---- Admin (§4.5) — réservé au flag account.admin côté serveur ----
+
+func admin_dice(seat: int, dice: Array) -> void:
+	_send({"type": "admin_dice", "seat": seat, "dice": dice})
+func admin_kick(member_id: String) -> void:
+	_send({"type": "admin_kick", "target": member_id})
+func admin_resolve() -> void: _send({"type": "admin_resolve"})
+func admin_end() -> void: _send({"type": "admin_end"})
+
 # ---- Avatars (§2.3) : GET /avatars/{id}.png, cache en mémoire ----
 
 var _avatar_cache := {}   # account_id -> ImageTexture

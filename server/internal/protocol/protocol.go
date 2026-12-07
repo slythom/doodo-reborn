@@ -117,6 +117,7 @@ type AccountInfo struct {
 	Pseudo string `json:"pseudo"`
 	Email  string `json:"email"`
 	Avatar bool   `json:"avatar,omitempty"`
+	Admin  bool   `json:"admin,omitempty"` // pouvoirs §4.5 — panneau admin côté client
 }
 
 // StatsInfo : agrégats du profil (§2.4) — parties classées et autres.

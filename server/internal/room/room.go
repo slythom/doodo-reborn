@@ -35,6 +35,7 @@ var (
 	ErrBadOptions     = errors.New("room: options manquantes")
 	ErrTooManyPresent = errors.New("room: plus de joueurs présents que le maximum demandé")
 	ErrTooLate        = errors.New("room: tirage lancé — une enchère est déjà posée")
+	ErrNotAdmin       = errors.New("room: action réservée à un compte admin")
 )
 
 const (
@@ -53,6 +54,7 @@ type Member struct {
 	Connected     bool
 	Spectator     bool // a rejoint en spectateur ou a été éliminé
 	ReplacedByBot bool // humain déconnecté remplacé par un bot (reprend la main au retour)
+	Admin         bool // compte admin (§4.5) : voit tous les dés + pouvoirs
 }
 
 type Room struct {
@@ -621,6 +623,114 @@ func (r *Room) GodDice(id string, dice []int) error {
 	return nil
 }
 
+// ---- Pouvoirs admin (§4.5) — réservés à Member.Admin, utilisables
+// aussi en spectateur. Chaque action est journalisée côté hub (slog).
+
+func (r *Room) isAdminLocked(id string) bool {
+	m := r.memberLocked(id)
+	return m != nil && m.Admin
+}
+
+// AdminDice impose le tirage d'UN joueur quelconque (siège visé) à tout
+// moment de la manche — contrairement à GodDice, pas de borne HasBid :
+// l'admin est un outil de debug/modération, pas un joueur avantagé (§4.5).
+func (r *Room) AdminDice(byID string, seat int, dice []int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.isAdminLocked(byID) {
+		return ErrNotAdmin
+	}
+	if r.State != "playing" || r.game == nil {
+		return ErrNotStarted
+	}
+	if seat < 0 || seat >= len(r.game.Players) || !r.game.Players[seat].Alive {
+		return ErrNoSuchPlayer
+	}
+	if err := r.game.SetDice(seat, dice); err != nil {
+		return err
+	}
+	r.broadcastLocked()
+	return nil
+}
+
+// AdminKick expulse un joueur — en salle il est banni et retiré ; en
+// partie il est éliminé (§1.4 : l'enchère debout reste valable, le jeu
+// continue au joueur suivant). Le banni ne peut pas revenir (§3.1).
+func (r *Room) AdminKick(byID, targetID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.isAdminLocked(byID) {
+		return ErrNotAdmin
+	}
+	if targetID == byID {
+		return ErrCannotKickSelf
+	}
+	m := r.memberLocked(targetID)
+	if m == nil {
+		return ErrNoSuchTarget
+	}
+	r.kicked[targetID] = true
+	r.emitLocked([]string{targetID}, protocol.Envelope{Type: "notice", Data: protocol.Notice{Kind: "kicked"}})
+	if r.State == "playing" {
+		seat := r.seatOfLocked(targetID)
+		m.Connected = false
+		if seat >= 0 && r.game.Players[seat].Alive {
+			evs := r.game.Abandon(seat)
+			r.afterGameEventsLocked(evs)
+		} else {
+			r.broadcastLocked()
+		}
+		r.checkHumansLocked()
+		return nil
+	}
+	r.removeLocked(m)
+	r.transferHostLocked()
+	r.broadcastLocked()
+	return nil
+}
+
+// AdminResolve force la résolution de la manche en cours — même effet
+// que l'expiration du timer : auto-action du joueur de tour, ou choix
+// automatique de victime si un vol (Calzone) est en attente.
+func (r *Room) AdminResolve(byID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.isAdminLocked(byID) {
+		return ErrNotAdmin
+	}
+	if r.State != "playing" || r.game == nil || r.game.Over {
+		return ErrNotStarted
+	}
+	var evs []game.Event
+	var err error
+	if r.game.PendingSteal >= 0 {
+		evs, err = r.game.Apply(r.game.PendingSteal, game.Action{Type: game.ActionSteal, Target: -1})
+	} else {
+		evs, err = r.game.AutoAction(r.game.Turn)
+	}
+	if err != nil {
+		return err
+	}
+	r.afterGameEventsLocked(evs)
+	return nil
+}
+
+// AdminEnd annule la partie en cours : la salle ferme pour tout le
+// monde (notice room_closed → retour accueil) et rien n'est enregistré
+// — parties annulées exclues des stats. Retourne true si la salle doit
+// être détruite côté hub (même convention que Leave).
+func (r *Room) AdminEnd(byID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.isAdminLocked(byID) || r.State == "cancelled" {
+		return false
+	}
+	r.stopTimerLocked()
+	r.State = "cancelled"
+	r.emitLocked(nil, protocol.Envelope{Type: "notice", Data: protocol.Notice{Kind: "room_closed"}})
+	return true
+}
+
 // Summary retourne la fiche publique de la salle pour le lobby (§3.2) —
 // aucune donnée secrète : ni les dés, ni les spectateurs nominativement.
 func (r *Room) Summary() protocol.RoomSummary {
@@ -943,7 +1053,9 @@ func (r *Room) viewForLocked(m *Member) *protocol.View {
 	} else {
 		v.StealPending = -1
 	}
-	godSeeAll := r.IsGodModeCreator(m.ID)
+	// §4.5 : mode dieu (créateur, salle privée) OU pouvoirs admin — les
+	// deux voient tous les gobelets. Admin marche aussi en spectateur.
+	godSeeAll := r.IsGodModeCreator(m.ID) || m.Admin
 	v.God = godSeeAll
 	v.Creator = m.ID == r.Creator
 	// Le statut du mode dieu n'est révélé qu'à son bénéficiaire (§4.5) —

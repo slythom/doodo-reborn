@@ -883,3 +883,110 @@ func TestCalzaStatsCounted(t *testing.T) {
 		t.Fatalf("diceLost[1]=%d, want 1", r.diceLost[1])
 	}
 }
+
+// ---- Pouvoirs admin (§4.5) ----
+
+func TestAdminSeeAllDice(t *testing.T) {
+	r, _, _ := newRoom(t)
+	// u2 = membre normal, u3 = spectateur admin.
+	if err := r.Join(&Member{ID: "u2", Name: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Join(&Member{ID: "u3", Name: "root", Admin: true}); err != nil {
+		t.Fatal(err) // rejoint en spectateur (partie en cours)
+	}
+	v := r.viewForLocked(r.memberLocked("u3"))
+	for _, p := range v.Players {
+		if len(p.Dice) == 0 {
+			t.Fatalf("admin devrait voir les dés de %s", p.Name)
+		}
+	}
+	v2 := r.viewForLocked(r.memberLocked("u2"))
+	for _, p := range v2.Players {
+		if p.ID != "u2" && len(p.Dice) != 0 {
+			t.Fatalf("joueur normal ne devrait pas voir les dés de %s", p.Name)
+		}
+	}
+}
+
+func TestAdminDice(t *testing.T) {
+	r, _, _ := newRoom(t)
+	r.Join(&Member{ID: "u2", Name: "bob", Admin: true})
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AdminDice("u2", 0, []int{6, 6, 6}); err != nil {
+		t.Fatal(err)
+	}
+	v := r.viewForLocked(r.memberLocked("u1"))
+	var got []int
+	for _, p := range v.Players {
+		if p.Seat == 0 {
+			got = p.Dice
+		}
+	}
+	if len(got) != 3 || got[0] != 6 {
+		t.Fatalf("dés imposés attendus, got %v", got)
+	}
+	// Après enchère : autorisé pour l'admin (contrairement à GodDice).
+	bidder := "u1"
+	if r.seats[r.game.Turn].ID == "u2" {
+		bidder = "u2"
+	}
+	if err := r.Act(bidder, game.Action{Type: game.ActionBid, Bid: game.Bid{Quantity: 1, Value: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AdminDice("u2", 0, []int{2, 2, 2}); err != nil {
+		t.Fatalf("admin_dice post-enchère devrait passer, got %v", err)
+	}
+	// Non-admin refusé.
+	if err := r.AdminDice("u1", 0, []int{1}); err != ErrNotAdmin {
+		t.Fatalf("attendu ErrNotAdmin, got %v", err)
+	}
+}
+
+func TestAdminKickInGame(t *testing.T) {
+	r, clk, _ := newRoom(t)
+	r.Join(&Member{ID: "u2", Name: "bob"})
+	r.Join(&Member{ID: "u3", Name: "root", Admin: true})
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.AdminKick("u3", "u2"); err != nil {
+		t.Fatal(err)
+	}
+	if r.game.Players[r.seatOfLocked("u2")].Alive {
+		t.Fatal("u2 devrait être éliminé")
+	}
+	clk.fire(0) // aucun timer requis — juste cohérence
+}
+
+func TestAdminResolveAndEnd(t *testing.T) {
+	r, _, _ := newRoom(t)
+	r.Join(&Member{ID: "u2", Name: "root", Admin: true})
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	before := r.game.Round
+	if err := r.AdminResolve("u2"); err != nil {
+		t.Fatal(err)
+	}
+	// La résolution auto a produit au moins un événement (enchère ou fin).
+	if r.game == nil || (r.game.Round == before && !r.game.HasBid && !r.game.Over) {
+		t.Fatal("la résolution forcée n'a rien fait")
+	}
+	// Fin de partie admin : annule + signale la destruction au hub.
+	if !r.AdminEnd("u2") {
+		t.Fatal("AdminEnd devrait retourner true")
+	}
+	if r.State != "cancelled" {
+		t.Fatalf("state=%s", r.State)
+	}
+	// Non-admin : rien.
+	if err := r.AdminResolve("u1"); err != ErrNotAdmin {
+		t.Fatalf("attendu ErrNotAdmin, got %v", err)
+	}
+}

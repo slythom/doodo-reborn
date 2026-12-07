@@ -44,6 +44,7 @@ type session struct {
 	room      *room.Room
 	member    *room.Member
 	accountID int64 // 0 = invité (§2.1) — compte lié au jeton sinon
+	admin     bool  // compte admin (§4.5) — copié sur Member.Admin
 }
 
 // conn est une connexion WS active, adressable par le token de sa session.
@@ -202,6 +203,32 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		h.roomCall(c, s, func(r *room.Room) error { return r.SetOptions(s.token, m.Options) })
 	case "god_dice":
 		h.roomCall(c, s, func(r *room.Room) error { return r.GodDice(s.token, m.Dice) })
+	// Pouvoirs admin (§4.5) — chaque action est journalisée.
+	case "admin_dice":
+		if s.admin {
+			slog.Info("admin", "action", "dice", "seat", m.Seat, "dice", m.Dice, "by", s.name)
+		}
+		h.roomCall(c, s, func(r *room.Room) error { return r.AdminDice(s.token, m.Seat, m.Dice) })
+	case "admin_kick":
+		if s.admin {
+			slog.Info("admin", "action", "kick", "target", m.Target, "by", s.name)
+		}
+		h.roomCall(c, s, func(r *room.Room) error { return r.AdminKick(s.token, m.Target) })
+	case "admin_resolve":
+		if s.admin {
+			slog.Info("admin", "action", "resolve", "by", s.name)
+		}
+		h.roomCall(c, s, func(r *room.Room) error { return r.AdminResolve(s.token) })
+	case "admin_end":
+		if s.admin {
+			slog.Info("admin", "action", "end", "by", s.name)
+		}
+		h.mu.Lock()
+		r := s.room
+		h.mu.Unlock()
+		if r != nil && r.AdminEnd(s.token) {
+			h.destroyRoom(r)
+		}
 	case "rematch":
 		h.roomCall(c, s, func(r *room.Room) error { return r.Rematch(s.token) })
 	case "action":
@@ -315,6 +342,7 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 	// Persistance : le jeton entre en base (idempotent) et le compte lié
 	// est chargé — un invité converti retrouve son compte à chaque hello.
 	var accountID int64
+	var admin bool
 	if h.store != nil {
 		if err := h.store.UpsertToken(token); err != nil {
 			slog.Error("store UpsertToken", "err", err)
@@ -339,6 +367,7 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 		if accountID != 0 {
 			if a, err := h.store.AccountByID(accountID); err == nil {
 				name = a.Pseudo
+				admin = a.Admin
 			}
 		}
 	}
@@ -346,8 +375,10 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 	h.mu.Lock()
 	s.name = name
 	s.accountID = accountID
+	s.admin = admin
 	if s.member != nil {
 		s.member.Name = name
+		s.member.Admin = admin
 	}
 	h.conns[token] = c
 	h.mu.Unlock()
@@ -372,7 +403,7 @@ func (h *Hub) welcomeFor(s *session) protocol.Welcome {
 	w := protocol.Welcome{Token: s.token, Name: s.name, Proto: protocol.ProtoVersion}
 	if s.accountID != 0 && h.store != nil {
 		if a, err := h.store.AccountByID(s.accountID); err == nil {
-			w.Account = &protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar}
+			w.Account = &protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, Admin: a.Admin}
 		}
 	}
 	return w
@@ -402,7 +433,7 @@ func (h *Hub) createRoom(c *conn, s *session, m protocol.ClientMsg) {
 		opts.Public = m.Public
 	}
 	code := h.newCode()
-	member := &room.Member{ID: s.token, Name: s.name}
+	member := &room.Member{ID: s.token, Name: s.name, Admin: s.admin}
 	r := room.New(code, member, opts, nil, h.emit, func(d time.Duration, f func()) interface{ Stop() bool } {
 		return time.AfterFunc(d, f)
 	})
@@ -426,7 +457,7 @@ func (h *Hub) joinRoom(c *conn, s *session, m protocol.ClientMsg) {
 		return // déjà dedans
 	}
 	h.leave(s)
-	member := &room.Member{ID: s.token, Name: s.name}
+	member := &room.Member{ID: s.token, Name: s.name, Admin: s.admin}
 	if err := r.Join(member); err != nil {
 		h.sendErr(c, "join_failed", err.Error())
 		return
@@ -568,7 +599,7 @@ func (h *Hub) matchmakeLocked() {
 		Public:         true,
 	}
 	first := h.queue[0]
-	member := &room.Member{ID: first.token, Name: first.name}
+	member := &room.Member{ID: first.token, Name: first.name, Admin: first.admin}
 	r := room.New(h.newCode(), member, opts, nil, h.emit,
 		func(d time.Duration, f func()) interface{ Stop() bool } { return time.AfterFunc(d, f) })
 	r.OnEnd = h.persistGame
@@ -576,7 +607,7 @@ func (h *Hub) matchmakeLocked() {
 	h.joinSession(first, r, member)
 
 	for _, s := range h.queue[1:] {
-		m := &room.Member{ID: s.token, Name: s.name}
+		m := &room.Member{ID: s.token, Name: s.name, Admin: s.admin}
 		if err := r.Join(m); err == nil {
 			h.joinSession(s, r, m)
 		}

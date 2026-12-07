@@ -3,6 +3,25 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.7] — 2026-12-07
+
+### Ajouté
+- **Pouvoirs admin (§4.5)** : le flag `admin` du compte est propagé à la
+  session (`account.admin` dans `welcome`/`account`) — l'admin voit les
+  dés de tous les joueurs en temps réel (membre ou spectateur, comme la
+  vue dieu). Quatre actions WS journalisées : `admin_dice` (impose le
+  tirage d'un joueur à tout moment de la manche — contrairement à
+  `god_dice`, pas de borne « avant enchère »), `admin_kick`
+  (expulse un membre — en jeu = élimination §1.4, en salle = bannissement),
+  `admin_resolve` (force la résolution : vol Calzone auto ou action auto
+  du joueur de tour, comme l'expiration du timer), `admin_end` (clôt la
+  salle : partie annulée non enregistrée, notice `room_closed` diffusée).
+  Côté client : bouton ★ discret dans le HUD (visible si `account.admin`)
+  → panneau listant les joueurs (choix de tirage via icônes de dés
+  cyclables, expulsion ✕), RÉSOUDRE, TERMINER avec confirmation.
+- `store.SetAdmin` pour (dé)promouvoir un compte — flag posé en base,
+  actif à la reconnexion.
+
 ## [v0.13.6] — 2026-12-07
 
 ### Ajouté

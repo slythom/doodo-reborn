@@ -644,6 +644,10 @@ class DieIcon:
 		shade.draw(get_canvas_item(), Rect2(1.5, size_px * 0.60, size_px - 3, size_px * 0.40 - 1.5))
 		# Face 1 = paco : un perroquet en couleurs remplace le pip (#50).
 		if value == 1:
+			# _init ne le charge que si construit avec v==1 — un cycle
+			# tardif vers la face 1 (picker dieu/admin) doit le recharger.
+			if _parrot == null:
+				_parrot = load("res://assets/paco_parrot.png")
 			var m := size_px * 0.15
 			draw_texture_rect(_parrot, Rect2(m, m, size_px - m * 2.0, size_px - m * 2.0), false)
 			return

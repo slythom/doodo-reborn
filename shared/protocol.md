@@ -46,6 +46,10 @@ ferme la connexion.
 | `set_options` | `options` | Modifie les options de table (hôte, salle en attente ; validé serveur) |
 | `set_scene` | `scene` | Choisit le décor 3D (hôte ; id inconnu → `salon`) |
 | `god_dice` | `dice` | Mode dieu (§4.5, salles privées) : le créateur impose son tirage |
+| `admin_dice` | `seat`, `dice` | Admin (§4.5) : impose le tirage du joueur au siège donné (y compris le sien) |
+| `admin_kick` | `target` | Admin : expulse un membre (id membre) — en jeu comme en salle d'attente |
+| `admin_resolve` | — | Admin : force la résolution de l'action en attente (vol Calzone auto, ou action auto sur le tour courant) |
+| `admin_end` | — | Admin : clôt la salle (`room_closed` diffusé, partie annulée non enregistrée) |
 | `action` | `action`, `quantity`, `value`, `seat` | Action de jeu : `bid` (`quantity`, `value`), `dudo`, `calza`, `steal` (`seat` = victime, règle Calzone) |
 | `chat` | `text` | Chat : texte libre en salle d'attente ; **id prédéfini** en jeu |
 | `emote` | `target`, `text` | Emote : `target` = siège cible (texte), `text` = id d'emote |
@@ -93,8 +97,8 @@ validation (`error`).
 
 | `type` | `data` | Quand |
 |---|---|---|
-| `welcome` | `{token, name, account?}` | Après `hello` — **le client doit persister `token`** (il peut différer de celui envoyé : collision ou jeton neuf). `account` présent si le jeton est lié à un compte : `{id, pseudo, email, avatar}` |
-| `account` | `{id, pseudo, email, avatar}` ou `{}` | Réponse à `register`/`login`/`logout` — `{}` = déconnecté |
+| `welcome` | `{token, name, account?}` | Après `hello` — **le client doit persister `token`** (il peut différer de celui envoyé : collision ou jeton neuf). `account` présent si le jeton est lié à un compte : `{id, pseudo, email, avatar, admin?}` |
+| `account` | `{id, pseudo, email, avatar, admin?}` ou `{}` | Réponse à `register`/`login`/`logout` — `{}` = déconnecté ; `admin` (§4.5) si le compte porte le flag |
 | `profile` | `{account, stats}` | Stats du compte : `{games, wins, podiums, dice_lost, calzas, elo, places}` — `places[i]` = nb de fois au placement i+1 |
 | `friends` | `{friends, requests_in, requests_out}` | Liste d'amis — `friends[i]` = `{id, pseudo, presence, room?, games, wins, elo}` (`presence` : `offline`/`online`/`lobby`/`playing`, `room` = code de la salle) ; `requests_in`/`requests_out` = `{id, pseudo}`. Poussé à jour après chaque mutation |
 | `room_state` | `View` | Snapshot **complet** de la salle, à chaque changement (jointure, options, manche, enchère…) |
@@ -113,7 +117,7 @@ validation (`error`).
   "players": [{
     "seat": 0, "name": "sly", "bot": false, "connected": true,
     "dice_count": 5,
-    "dice": [1,3,4,4,6],      // présent seulement pour soi (ou tous en god mode)
+    "dice": [1,3,4,4,6],      // présent pour soi ; pour tous en vue privilégiée (mode dieu, admin §4.5)
     "pub_dice": [3],          // dés dévoilés à tous (règle « Dé public »)
     "account": 1,             // id compte si le joueur en a un → GET /avatars/{id}.png
     "avatar": true,           // un avatar est enregistré pour ce compte

@@ -146,12 +146,14 @@ func (h *Hub) login(c *conn, s *session, m protocol.ClientMsg) {
 	h.mu.Lock()
 	s.accountID = a.ID
 	s.name = a.Pseudo
+	s.admin = a.Admin
 	if s.member != nil {
 		s.member.Name = a.Pseudo
+		s.member.Admin = a.Admin
 	}
 	h.mu.Unlock()
 	slog.Info("login", "pseudo", a.Pseudo)
-	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar}})
+	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, Admin: a.Admin}})
 }
 
 // logout : détache le jeton du compte — la session redevient invitée.
@@ -163,6 +165,10 @@ func (h *Hub) logout(c *conn, s *session) {
 	}
 	h.mu.Lock()
 	s.accountID = 0
+	s.admin = false
+	if s.member != nil {
+		s.member.Admin = false
+	}
 	h.mu.Unlock()
 	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{}})
 }
@@ -192,7 +198,7 @@ func (h *Hub) profile(c *conn, s *session) {
 		return
 	}
 	h.deliver(c, protocol.Envelope{Type: "profile", Data: protocol.ProfileInfo{
-		Account: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar},
+		Account: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, Admin: a.Admin},
 		Stats: protocol.StatsInfo{
 			Games: st.Games, Wins: st.Wins, Podiums: st.Podiums,
 			DiceLost: st.DiceLost, Calzas: st.Calzas, Elo: st.Elo,

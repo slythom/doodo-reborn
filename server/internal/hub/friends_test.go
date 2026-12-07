@@ -140,3 +140,61 @@ func TestPlayerViewAccountMeta(t *testing.T) {
 		t.Fatalf("joueurs manquants : %+v", v2.Players)
 	}
 }
+
+// Propagation du flag admin : compte admin → session.admin →
+// Member.Admin → la vue montre tous les dés, et admin_kick passe.
+func TestAdminFlagFlow(t *testing.T) {
+	st := openStore(t)
+	h := New(st)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	// alice s'inscrit, devient admin en base, se reconnecte : sa nouvelle
+	// session hérite du flag (token persisté côté client).
+	alice := dial(t, wsURL)
+	token := hello(t, alice, "alice")
+	alice.send(t, map[string]any{"type": "register", "name": "alice", "email": "a@x.fr", "pass": "motdepasse42"})
+	acc := decode[protocol.AccountInfo](t, alice.recv(t, "account", 5*time.Second))
+	if err := st.SetAdmin(acc.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	alice.ws.Close(websocket.StatusNormalClosure, "")
+
+	alice = dial(t, wsURL)
+	defer alice.ws.Close(websocket.StatusNormalClosure, "")
+	alice.send(t, map[string]any{"type": "hello", "name": "alice", "token": token})
+	w := decode[protocol.Welcome](t, alice.recv(t, "welcome", 5*time.Second))
+	if w.Account == nil || !w.Account.Admin {
+		t.Fatalf("welcome.account.admin attendu : %+v", w.Account)
+	}
+
+	// Salle + bot + lancement : la vue admin montre les dés du bot.
+	alice.send(t, map[string]any{"type": "create"})
+	alice.recv(t, "room_state", 3*time.Second)
+	alice.send(t, map[string]any{"type": "add_bot"})
+	alice.recv(t, "room_state", 3*time.Second)
+	alice.send(t, map[string]any{"type": "launch"})
+	v := decode[protocol.View](t, alice.recv(t, "room_state", 5*time.Second))
+	var sawBotDice bool
+	for _, p := range v.Players {
+		if p.Bot && len(p.Dice) > 0 {
+			sawBotDice = true
+		}
+	}
+	if !sawBotDice {
+		t.Fatal("l'admin devrait voir les dés du bot")
+	}
+
+	// Un joueur normal ne voit rien et admin_kick lui est refusé même en
+	// spectateur : le garde-fou est côté room (ErrNotAdmin → "rejected").
+	bob := dial(t, wsURL)
+	defer bob.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, bob, "bob")
+	bob.send(t, map[string]any{"type": "join", "code": v.Code})
+	bob.recv(t, "room_state", 3*time.Second)
+	bob.send(t, map[string]any{"type": "admin_kick", "target": "bot:1"})
+	if e := recvErr(t, bob); e.Code != "rejected" {
+		t.Fatalf("attendu rejected (ErrNotAdmin), got %+v", e)
+	}
+}

@@ -280,6 +280,13 @@ func (s *Store) AccountByID(id int64) (*Account, error) {
 	return a, nil
 }
 
+// SetAdmin bascule le flag admin du compte (§4.5 — panneau de pouvoirs
+// côté client : voir tous les dés, fixer les tirages, expulser, forcer).
+func (s *Store) SetAdmin(accountID int64, admin bool) error {
+	_, err := s.db.Exec(`UPDATE accounts SET admin = ? WHERE id = ?`, admin, accountID)
+	return err
+}
+
 // SetAvatar remplace l'avatar du compte (PNG 128×128 normalisé par le
 // handler HTTP — le store se contente de persister le blob).
 func (s *Store) SetAvatar(accountID int64, png []byte) error {

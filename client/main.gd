@@ -358,11 +358,13 @@ func _update_players() -> void:
 			seat["badge_sp"].visible = not eliminated
 		if seat.has("mii"):
 			seat["mii"].visible = not eliminated # éliminé : le Mii quitte la table
-		# Dés révélés — mode dieu : tout l'adversaire (§4.5) ; sinon la
-		# règle « Dé public » expose pub_dice (§1.5). Affichés en modale au
-		# tap sur le badge, plus en permanence au-dessus du Mii (#20).
+		# Dés révélés — le serveur ne remplit dice que pour les vues
+		# privilégiées (mode dieu §4.5, admin) : tout l'adversaire alors ;
+		# sinon la règle « Dé public » expose pub_dice (§1.5). Son propre
+		# siège garde pub_dice (sa main est déjà dans le HUD). Affichés en
+		# modale au tap sur le badge, plus en permanence au-dessus du Mii.
 		var vals := UI.arr(p.get("dice"))
-		if vals.is_empty() or not bool(view.get("god", false)):
+		if vals.is_empty() or p_seat == int(view.get("your_seat", -1)):
 			vals = UI.arr(p.get("pub_dice"))
 		seat["dice_vals"] = vals
 		# Liseré ambre sur le compteur : le tap révèle les dés (#20).
@@ -837,6 +839,114 @@ func _confirm_quit() -> void:
 	quit.pressed.connect(_leave)
 	row.add_child(quit)
 
+# ---- Panneau admin (§4.5) : tirages, expulsion, résolution, fin ----
+
+func _admin_modal() -> void:
+	var m := UI.open_modal(self, minf(480.0, get_viewport().get_visible_rect().size.x - 60))
+	var t := UI.pix_label("ADMIN", 14, UI.ORANGE_DK)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(t)
+	var playing: bool = view.get("state") == "playing" and not view.get("over", false)
+	for p in UI.arr(view.get("players")):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		m.add_child(row)
+		var nm := UI.label("%s%s" % [String(p.get("name", "?")),
+			" (bot)" if bool(p.get("bot", false)) else ""], 18, UI.INK, 700)
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(nm)
+		var seat: int = p.get("seat", -1)
+		var pd: Dictionary = p.duplicate()
+		if playing and seat >= 0:
+			var dice_btn := UI.button("DÉS", "btn")
+			dice_btn.custom_minimum_size = Vector2(0, 40)
+			dice_btn.pressed.connect(func() -> void: _admin_dice_modal(seat, pd))
+			row.add_child(dice_btn)
+		var pid: String = p.get("id", "")
+		# L'id membre d'un humain est son jeton → on reconnaît sa propre
+		# ligne (le serveur refuserait de toute façon l'auto-expulsion).
+		if pid != Net.token:
+			var kick := UI.button("✕", "btn")
+			kick.custom_minimum_size = Vector2(44, 40)
+			kick.add_theme_font_size_override("font_size", 20)
+			kick.pressed.connect(func() -> void:
+				Net.admin_kick(pid)
+				m.close())
+			row.add_child(kick)
+	var row2 := HBoxContainer.new()
+	row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	row2.add_theme_constant_override("separation", 12)
+	m.add_child(row2)
+	if playing:
+		var res := UI.button("RÉSOUDRE", "primary", true)
+		res.pressed.connect(func() -> void:
+			Net.admin_resolve()
+			m.close())
+		row2.add_child(res)
+	var end := UI.button("TERMINER", "dudo", true)
+	end.pressed.connect(func() -> void:
+		m.close()
+		_admin_end_confirm())
+	row2.add_child(end)
+
+# Choix du tirage d'un joueur : une rangée de DieIcons (tap = face
+# suivante, comme la barre dieu), pré-remplie avec les dés actuels
+# visibles ou des 1.
+func _admin_dice_modal(seat: int, p: Dictionary) -> void:
+	var m := UI.open_modal(self, minf(480.0, get_viewport().get_visible_rect().size.x - 60))
+	var t := UI.pix_label("TIRAGE DE %s" % String(p.get("name", "?")).to_upper(), 14, UI.ORANGE_DK)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(t)
+	var cc := CenterContainer.new()
+	m.add_child(cc)
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	cc.add_child(box)
+	var vals := UI.arr(p.get("dice"))
+	if vals.is_empty():
+		for i in int(p.get("dice_count", 1)):
+			vals.append(1)
+	var icons: Array = []
+	for v in vals:
+		var di := UI.DieIcon.new(int(v), 44)
+		di.mouse_filter = Control.MOUSE_FILTER_STOP
+		di.gui_input.connect(func(ev: InputEvent) -> void:
+			if UI.tap(ev):
+				di.value = di.value % 6 + 1
+				di.queue_redraw()
+				UI.punch(di, 0.12))
+		icons.append(di)
+		box.add_child(di)
+	var ok := UI.button("CONFIRMER", "primary", true)
+	ok.pressed.connect(func() -> void:
+		var dice: Array = []
+		for di in icons:
+			dice.append(di.value)
+		Net.admin_dice(seat, dice)
+		m.close())
+	m.add_child(ok)
+
+func _admin_end_confirm() -> void:
+	var m := UI.open_modal(self, 460)
+	var t := UI.pix_label("TERMINER ?", 14, UI.RED_DK)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(t)
+	var d := UI.label("Clôturer la salle pour tout le monde ?", 19, UI.INK, 600)
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(d)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	m.add_child(row)
+	var cancel := UI.button("RESTER", "btn", true)
+	cancel.pressed.connect(m.close)
+	row.add_child(cancel)
+	var go := UI.button("TERMINER", "dudo", true)
+	go.pressed.connect(func() -> void:
+		Net.admin_end()
+		m.close())
+	row.add_child(go)
+
 func _set_status(t: String) -> void:
 	status_gen += 1
 	var gen := status_gen
@@ -1308,6 +1418,20 @@ func _hud() -> void:
 	help_btn.offset_bottom = 56 + safe_top
 	help_btn.pressed.connect(_help_modal)
 	layer.add_child(help_btn)
+
+	# Admin (§4.5) : bouton discret à gauche de « ? », visible seulement
+	# si le compte lié porte le flag admin (serveur).
+	if bool(Net.account_info.get("admin", false)):
+		var admin_btn := UI.button("★", "btn")
+		admin_btn.custom_minimum_size = Vector2(56, 44)
+		admin_btn.add_theme_font_size_override("font_size", 22)
+		admin_btn.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		admin_btn.offset_left = -254
+		admin_btn.offset_right = -198
+		admin_btn.offset_top = 12 + safe_top
+		admin_btn.offset_bottom = 56 + safe_top
+		admin_btn.pressed.connect(_admin_modal)
+		layer.add_child(admin_btn)
 
 	# Ma main : rangée d'icônes flottant juste au-dessus du panneau. La
 	# position suit la hauteur RÉELLE du panneau (variable selon le tour,
