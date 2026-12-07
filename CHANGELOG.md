@@ -3,6 +3,25 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.8] — 2026-12-07
+
+### Ajouté
+- **Feedback des actions silencieuses (#57)** : nouveau toast haut-centre
+  (`UI.toast`) — vert « ok », rouge « err », neutre « info », compatible
+  reduce_anim. Confirmations : demande d'ami envoyée, ami ajouté /
+  supprimé / refusé / annulé, invitation envoyée ; tirage imposé (dieu et
+  admin), expulsion / résolution / fin admin. Les erreurs serveur
+  apparaissent désormais en toast rouge partout (auparavant visibles
+  seulement sur l'accueil).
+- **Popup de demande d'ami** : la notice `friend_request` ouvre une
+  modale « X veut être ton ami ! » avec ACCEPTER / REFUSER (la notice
+  porte désormais `friend` = id du compte émetteur).
+
+### Corrigé
+- `DieIcon` : la texture du paco n'était chargée qu'à la construction —
+  cycler vers la face 1 (pickers dieu/admin) dessinait une face blanche
+  avec erreur `rp_texture null`. Chargement paresseux dans `_draw`.
+
 ## [v0.13.7] — 2026-12-07
 
 ### Ajouté
