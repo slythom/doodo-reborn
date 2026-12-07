@@ -870,10 +870,10 @@ func _admin_modal() -> void:
 			var kick := UI.button("✕", "btn")
 			kick.custom_minimum_size = Vector2(44, 40)
 			kick.add_theme_font_size_override("font_size", 20)
+			var pname := String(p.get("name", "?"))
 			kick.pressed.connect(func() -> void:
-				Net.admin_kick(pid)
 				m.close()
-				_set_status("Expulsion demandée"))
+				_admin_kick_confirm(pid, pname))
 			row.add_child(kick)
 	var row2 := HBoxContainer.new()
 	row2.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -929,6 +929,31 @@ func _admin_dice_modal(seat: int, p: Dictionary) -> void:
 		m.close()
 		_set_status("Tirage imposé à %s" % String(p.get("name", "?"))))
 	m.add_child(ok)
+
+# Expulser = action destructrice (élimination en jeu, bannissement en
+# salle) : confirmation avant envoi (#61).
+func _admin_kick_confirm(pid: String, pname: String) -> void:
+	var m := UI.open_modal(self, 460)
+	var t := UI.pix_label("EXPULSER ?", 14, UI.RED_DK)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(t)
+	var d := UI.label("Expulser « %s » de la table ?" % pname, 19, UI.INK, 600)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(d)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	m.add_child(row)
+	var cancel := UI.button("ANNULER", "btn", true)
+	cancel.pressed.connect(m.close)
+	row.add_child(cancel)
+	var go := UI.button("EXPULSER", "dudo", true)
+	go.pressed.connect(func() -> void:
+		Net.admin_kick(pid)
+		m.close()
+		_set_status("Expulsion demandée"))
+	row.add_child(go)
 
 func _admin_end_confirm() -> void:
 	var m := UI.open_modal(self, 460)
