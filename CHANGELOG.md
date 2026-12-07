@@ -3,6 +3,23 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.10] — 2026-12-07
+
+### Ajouté
+- **Confirmation avant expulsion admin (#61)** : le ✕ du panneau ouvre
+  « Expulser « X » de la table ? » (ANNULER / EXPULSER), même gabarit
+  que TERMINER.
+
+### Corrigé
+- **Admin : plus de barre de tirage perso** — `view.god` ne vaut plus
+  que « créateur en mode dieu » (l'admin voyait la barre dieu, dont le
+  confirm aurait été refusé). Il voit toujours tous les gobelets.
+- **`admin_dice` refuse son propre siège** (`ErrSelfDice`) — ses propres
+  dés passent par le mode dieu ; le panneau ne sert qu'aux autres
+  joueurs, à tout moment de la manche. Bouton DÉS masqué sur sa ligne.
+- **Joueur expulsé hors de la vue admin** — il reste visible comme
+  éliminé pour les autres membres (§1.4).
+
 ## [v0.13.9] — 2026-12-07
 
 ### Ajouté
