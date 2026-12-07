@@ -3,7 +3,7 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
-## [v0.13.6] — en préparation
+## [v0.13.6] — 2026-12-07
 
 ### Ajouté
 - **Avatar & badge visibles en jeu** : en salle d'attente, les joueurs
