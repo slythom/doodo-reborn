@@ -3,6 +3,16 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.9] — 2026-12-07
+
+### Ajouté
+- **Badge de notification sur AMIS (#58)** : pastille rouge comptant les
+  demandes d'ami entrantes sur les boutons AMIS (salle d'attente +
+  modale compte). Le client conserve le dernier message `friends`
+  (`Net.friends_data`) et demande `friend_list` au `welcome` quand le
+  jeton est lié à un compte — une demande reçue hors ligne reste donc
+  signalée, popup ignorée ou non.
+
 ## [v0.13.8] — 2026-12-07
 
 ### Ajouté
