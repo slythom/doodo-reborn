@@ -3,6 +3,25 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.12] — 2026-12-09
+
+### Ajouté
+- **Plaque joueur sur l'accueil (#59)** : avatar + pseudo + chevron en
+  tête de carte — l'accès compte n'est plus un lien texte en bas
+  d'écran. Invité : « Compte — réserve ton pseudo et garde tes stats »
+  en appel ambre.
+
+### Modifié
+- **Modale compte repensée** : plus large (560), en-tête avatar +
+  identité + badge de niveau en pill colorée ; stats en 4 tuiles
+  (ELO / PARTIES / CALZAS / DÉS PERDUS, gros chiffre + légende) ;
+  répartition des places en barre empilée #1 or / #2 argent /
+  #3 bronze / reste + légende en %.
+
+### Corrigé
+- **`_fetch_avatar` ne rendait pas le TextureRect visible** — les
+  avatars tardifs restaient invisibles.
+
 ## [v0.13.11] — 2026-12-09
 
 ### Ajouté
