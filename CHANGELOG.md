@@ -3,6 +3,15 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.13] — 2026-12-09
+
+### Modifié
+- **Login par pseudo ou email (#63)** : le champ `name` de `login`
+  accepte les deux — le lookup suit la présence de « @ ». `email` seul
+  reste accepté (rétrocompatibilité). Le formulaire le reflète :
+  « Pseudo (ou email pour se connecter) », l'email ne sert plus qu'à
+  l'inscription.
+
 ## [v0.13.12] — 2026-12-09
 
 ### Ajouté
