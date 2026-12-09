@@ -97,6 +97,9 @@ var god_bar: HBoxContainer
 var god_icons_box: HBoxContainer
 var god_icons: Array = []     # DieIcons cliquables (tap = face suivante)
 var _god_done := -1           # manche dont le tirage a été confirmé
+var _bid_history: Array = []  # enchères de la manche [{seat,q,v}] (#60)
+var _bid_hist: PanelContainer
+var _bid_hist_row: HBoxContainer
 
 static func mat(color: Color, roughness := 0.8, emission := false) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -449,6 +452,38 @@ func _god_confirm() -> void:
 	Net.god_dice(dice)
 	_set_status("Tirage imposé")
 
+# Rendu de l'historique (#60) : « Sly 3×⚂ → Bot1 5×⚂ → … » — toutes les
+# enchères sauf la courante (déjà dans la pill), 5 dernières max.
+func _update_bid_history() -> void:
+	if not is_instance_valid(_bid_hist_row):
+		return
+	for c in _bid_hist_row.get_children():
+		c.queue_free()
+	var prev := _bid_history.slice(0, -1)
+	_bid_hist.visible = not prev.is_empty()
+	if prev.size() > 5:
+		_bid_hist_row.add_child(UI.label("…", 20, Color(1, 1, 1, 0.6), 700))
+		prev = prev.slice(-5)
+	for h in prev:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 5)
+		# Pastille couleur siège : l'info couleur reste, le texte reste blanc.
+		var dot := UI.CircleBadge.new("", UI.PLAYER[int(h.seat) % UI.PLAYER.size()], 14)
+		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(dot)
+		var name_l := UI.label(_player_name(h.seat), 20, Color.WHITE, 800)
+		name_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		name_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(name_l)
+		var qty_l := UI.label("%d×" % int(h.q), 20, Color.WHITE, 900)
+		qty_l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		qty_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(qty_l)
+		var die := UI.DieIcon.new(int(h.v), 26)
+		die.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(die)
+		_bid_hist_row.add_child(row)
+
 func _player_by_seat(seat: int) -> Dictionary:
 	for p in UI.arr(view.get("players")):
 		if int(p.get("seat", -1)) == seat:
@@ -697,8 +732,15 @@ func _on_events(events: Array) -> void:
 	for e in events:
 		match e.get("type", ""):
 			"round_start":
+				_bid_history.clear()
+				_update_bid_history()
 				_queue_sfx("dices")
 				_drip_done = false
+			"bid":
+				var b := UI.obj(e.get("bid"))
+				_bid_history.append({"seat": int(e.get("player", -1)),
+					"q": int(b.get("quantity", 0)), "v": int(b.get("value", 1))})
+				_update_bid_history()
 			"reveal":
 				_shake = 0.13 # verdict dudo/calza (#42)
 				_shake_t = 0.0
@@ -1398,6 +1440,25 @@ func _hud() -> void:
 	bid_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	bid_row.add_theme_constant_override("separation", 8)
 	bid_pill.add_child(bid_row)
+
+	# Historique des enchères de la manche (#60) : ligne sous la pill dans
+	# son propre fond translucide — les enchères précédentes, la courante
+	# reste dans la pill. Caché tant qu'aucune enchère n'a d'historique.
+	var hc := CenterContainer.new()
+	top.add_child(hc)
+	_bid_hist = PanelContainer.new()
+	var hsb := UI.sb(Color(0, 0, 0, 0.35), Color(0, 0, 0, 0), 10, 0)
+	hsb.content_margin_left = 12
+	hsb.content_margin_right = 12
+	hsb.content_margin_top = 5
+	hsb.content_margin_bottom = 5
+	_bid_hist.add_theme_stylebox_override("panel", hsb)
+	_bid_hist.visible = false
+	hc.add_child(_bid_hist)
+	_bid_hist_row = HBoxContainer.new()
+	_bid_hist_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	_bid_hist_row.add_theme_constant_override("separation", 14)
+	_bid_hist.add_child(_bid_hist_row)
 
 	var pc := CenterContainer.new()
 	top.add_child(pc)
