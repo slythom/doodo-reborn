@@ -10,6 +10,7 @@ User=doodo
 ExecStart=/usr/local/bin/doodo-server
 Environment=DOODO_ADDR=127.0.0.1:8080
 Environment=DOODO_DB=/var/lib/doodo/doodo.db
+Environment=DOODO_LOG_FILE=/var/log/doodo/app.log
 Restart=on-failure
 RestartSec=2
 # Durcissement minimal (binaire stateless hors SQLite, n'écrit que logs+db).
@@ -17,7 +18,7 @@ NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
-ReadWritePaths=/var/lib/doodo
+ReadWritePaths=/var/lib/doodo /var/log/doodo
 
 [Install]
 WantedBy=multi-user.target
