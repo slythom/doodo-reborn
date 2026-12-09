@@ -2,3 +2,9 @@
 doodo.sylvainthomas.fr {
 	reverse_proxy 127.0.0.1:8080
 }
+
+# UI SigNoz (observabilité, #51) — nécessite un enregistrement A
+# signoz.doodo.sylvainthomas.fr → 45.147.97.136 (cert LE auto).
+signoz.doodo.sylvainthomas.fr {
+	reverse_proxy 127.0.0.1:3301
+}
