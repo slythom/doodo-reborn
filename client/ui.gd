@@ -617,6 +617,47 @@ class CircleBadge:
 			draw_line(c + Vector2(-r * 0.6, r * 0.6), c + Vector2(r * 0.6, -r * 0.6),
 				Color(0.16, 0.18, 0.22, 0.85), 4.0, true)
 
+# Barre de podiums empilée (modale compte) : segments proportionnels aux
+# places (#1 or, #2 argent, #3 bronze, reste neutre), coins arrondis aux
+# extrémités, piste EDGE visible si le total fait moins de 100 %.
+class PodiumBar:
+	extends Control
+	var shares: Array = []
+	var cols: Array = []
+	var h := 18.0
+
+	func _init(ph := 18.0) -> void:
+		h = ph
+		custom_minimum_size = Vector2(0, ph)
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func set_shares(s: Array, c: Array) -> void:
+		shares = s
+		cols = c
+		queue_redraw()
+
+	func _draw() -> void:
+		var r := int(h / 2.0)
+		var track := StyleBoxFlat.new()
+		track.bg_color = UI.EDGE
+		track.set_corner_radius_all(r)
+		draw_style_box(track, Rect2(Vector2.ZERO, Vector2(size.x, h)))
+		var x := 0.0
+		for i in shares.size():
+			var w: float = float(shares[i]) * size.x
+			if w <= 0.0 or i >= cols.size():
+				continue
+			var seg := StyleBoxFlat.new()
+			seg.bg_color = cols[i]
+			if x <= 0.0:
+				seg.corner_radius_top_left = r
+				seg.corner_radius_bottom_left = r
+			if x + w >= size.x - 0.5:
+				seg.corner_radius_top_right = r
+				seg.corner_radius_bottom_right = r
+			draw_style_box(seg, Rect2(x, 0, w, h))
+			x += w
+
 # ---- DieIcon : face de dé blanche + pips encres ----
 class DieIcon:
 	extends Control

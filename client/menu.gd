@@ -6,7 +6,10 @@ var _name_edit: LineEdit
 var _code_edit: LineEdit
 var _status: Label
 var _home: VBoxContainer
-var _acct_lbl: Label
+var _acct_name: Label
+var _acct_sub: Label
+var _acct_av: TextureRect
+var _acct_q: Control
 var _pending_acc: Callable = Callable() # action compte différée jusqu'au welcome
 var _home_card: PanelContainer
 var _lobby: VBoxContainer
@@ -64,6 +67,7 @@ func _ready() -> void:
 			pseudo = "Joueur"
 		Net.hello(pseudo))
 	Net.welcome.connect(func(_t: String) -> void:
+		_refresh_acct()
 		# Session liée à un compte : le pseudo du compte prime — le champ
 		# reflète l'identité réelle (le serveur l'impose de toute façon).
 		if not Net.account_info.is_empty():
@@ -86,8 +90,7 @@ func _ready() -> void:
 			cb.call())
 	Net.room_state.connect(_on_view)
 	Net.account.connect(func(i: Dictionary) -> void:
-		if is_instance_valid(_acct_lbl):
-			_acct_lbl.text = _acct_text()
+		_refresh_acct()
 		# Login/register : le pseudo du compte remplace le nom invité, et
 		# on peuple friends_data pour le badge AMIS (#58) — le serveur ne
 		# pousse la liste qu'après mutation ou demande explicite.
@@ -278,6 +281,45 @@ func _build_ui() -> void:
 	cv.add_theme_constant_override("separation", 14)
 	_home_card.add_child(cv)
 
+	# Plaque joueur en tête de carte : avatar + identité + accès au compte.
+	# L'ancien lien texte « Compte » en bas d'écran passait inaperçu ; pour
+	# un invité la plaque fait aussi office d'appel à créer un compte (#59).
+	var plate := PanelContainer.new()
+	var psb := UI.sb(UI.BG, UI.EDGE, 14, 1)
+	psb.content_margin_top = 12
+	psb.content_margin_bottom = 12
+	plate.add_theme_stylebox_override("panel", psb)
+	cv.add_child(plate)
+	var prow := HBoxContainer.new()
+	prow.add_theme_constant_override("separation", 14)
+	plate.add_child(prow)
+	var aspot := CenterContainer.new()
+	aspot.custom_minimum_size = Vector2(48, 48)
+	aspot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prow.add_child(aspot)
+	_acct_av = UI.avatar_rect(48)
+	aspot.add_child(_acct_av)
+	_acct_q = UI.CircleBadge.new("?", UI.DIM, 48)
+	aspot.add_child(_acct_q)
+	var ptxt := VBoxContainer.new()
+	ptxt.add_theme_constant_override("separation", 2)
+	ptxt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ptxt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prow.add_child(ptxt)
+	_acct_name = UI.label("", 21, UI.INK, 800)
+	ptxt.add_child(_acct_name)
+	_acct_sub = UI.label("", 14, UI.DIM, 600)
+	ptxt.add_child(_acct_sub)
+	var chev := UI.label("›", 26, UI.DIM, 800)
+	chev.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prow.add_child(chev)
+	for c in [aspot, _acct_av, _acct_q, ptxt, _acct_name, _acct_sub, chev]:
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plate.gui_input.connect(func(ev: InputEvent) -> void:
+		if UI.tap(ev):
+			_account_modal())
+	_refresh_acct()
+
 	_name_edit = _line_edit("Ton pseudo", 16)
 	_name_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	cv.add_child(_name_edit)
@@ -344,16 +386,6 @@ func _build_ui() -> void:
 	ht.gui_input.connect(func(ev: InputEvent) -> void:
 		if UI.tap(ev):
 			_howto_modal())
-
-	# Compte v1 : inscription / login / conversion invité → compte.
-	var acc := CenterContainer.new()
-	_acct_lbl = UI.label(_acct_text(), 17, UI.BLUE, 700)
-	_acct_lbl.mouse_filter = Control.MOUSE_FILTER_STOP
-	acc.add_child(_acct_lbl)
-	_home.add_child(acc)
-	_acct_lbl.gui_input.connect(func(ev: InputEvent) -> void:
-		if UI.tap(ev):
-			_account_modal())
 
 	_status = UI.label("", 20, UI.RED_DK)
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -785,54 +817,118 @@ func _howto_modal() -> void:
 		+ "• Le paco (face 1) est joker : il compte pour n'importe quelle face.\n" \
 		+ "• À 0 dé tu es éliminé. Le dernier avec des dés gagne la table.")
 
-# Libellé du lien Compte : « Compte · pseudo » connecté, « Compte » sinon.
-func _acct_text() -> String:
+# Plaque joueur (tête de carte accueil) : invité → appel à créer un
+# compte ; connecté → avatar + pseudo du compte. Rafraîchie sur
+# welcome/account/logout.
+func _refresh_acct() -> void:
+	if not is_instance_valid(_acct_name):
+		return
 	if Net.account_info.is_empty():
-		return "Compte"
-	return "Compte · " + str(Net.account_info.get("pseudo", "?"))
+		_acct_name.text = "Compte"
+		_acct_sub.text = "Réserve ton pseudo et garde tes stats"
+		_acct_sub.add_theme_color_override("font_color", UI.ORANGE_DK)
+		_acct_av.visible = false
+		_acct_q.visible = true
+	else:
+		_acct_name.text = str(Net.account_info.get("pseudo", "?"))
+		_acct_sub.text = str(Net.account_info.get("email", ""))
+		_acct_sub.add_theme_color_override("font_color", UI.DIM)
+		_acct_q.visible = false
+		if Net.account_info.get("avatar", false):
+			_fetch_avatar(_acct_av, int(Net.account_info.get("id", 0)))
+
+# Tuile de stat (modale compte) : gros chiffre + légende discrète sur
+# fond carte. Retourne le Label de valeur à remplir.
+func _stat_tile(parent: Control, caption: String) -> Label:
+	var t := PanelContainer.new()
+	var tsb := UI.sb(UI.BG, UI.EDGE, 12, 1)
+	tsb.content_margin_top = 10
+	tsb.content_margin_bottom = 8
+	t.add_theme_stylebox_override("panel", tsb)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(t)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	t.add_child(v)
+	var val := UI.label("—", 26, UI.INK, 800)
+	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(val)
+	var cap := UI.label(caption, 12, UI.DIM, 800)
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(cap)
+	return val
 
 # Modale Compte (v1, §2.2) : invité → inscription (= conversion, les
 # stats du jeton suivent) ou login ; connecté → récap + déconnexion.
 func _account_modal() -> void:
-	var m := UI.open_modal(self, 480)
+	var m := UI.open_modal(self, 560)
 	m.add_child(UI.pix_label("COMPTE", 13, UI.BLUE))
 	var status := UI.label("", 16, UI.RED_DK)
 	if not Net.account_info.is_empty():
-		var who := UI.label("%s\n%s" % [
-			Net.account_info.get("pseudo", "?"), Net.account_info.get("email", "")], 20, UI.INK, 600)
-		who.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		m.add_child(who)
-		var av := TextureRect.new()
-		av.custom_minimum_size = Vector2(128, 128)
-		av.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		av.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		var av_wrap := CenterContainer.new()
-		av_wrap.add_child(av)
-		m.add_child(av_wrap)
-		var badge := UI.label("", 16, UI.DIM, 700)
-		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		m.add_child(badge)
-		var stats := UI.label("stats…", 18, UI.DIM, 600)
-		stats.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		m.add_child(stats)
+		# En-tête : avatar + identité + badge de niveau (pill colorée).
+		var head := HBoxContainer.new()
+		head.alignment = BoxContainer.ALIGNMENT_CENTER
+		head.add_theme_constant_override("separation", 16)
+		m.add_child(head)
+		var av := UI.avatar_rect(88)
+		head.add_child(av)
+		var hid := VBoxContainer.new()
+		hid.add_theme_constant_override("separation", 4)
+		hid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		head.add_child(hid)
+		hid.add_child(UI.label(str(Net.account_info.get("pseudo", "?")), 26, UI.INK, 800))
+		hid.add_child(UI.label(str(Net.account_info.get("email", "")), 14, UI.DIM, 600))
+		var badge := UI.pill("…", UI.DIM, Color.WHITE, 14)
+		badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		hid.add_child(badge)
+		# Tuiles : gros chiffre + légende, remplies à l'arrivée du profil.
+		var grid := HBoxContainer.new()
+		grid.add_theme_constant_override("separation", 10)
+		m.add_child(grid)
+		var t_elo := _stat_tile(grid, "ELO")
+		var t_games := _stat_tile(grid, "PARTIES")
+		var t_calza := _stat_tile(grid, "CALZAS")
+		var t_dice := _stat_tile(grid, "DÉS PERDUS")
+		# Podiums : barre empilée #1 or / #2 argent / #3 bronze / reste.
+		var pod := VBoxContainer.new()
+		pod.add_theme_constant_override("separation", 6)
+		m.add_child(pod)
+		pod.add_child(UI.pix_label("PODIUMS", 10, UI.DIM))
+		var bar := UI.PodiumBar.new(18)
+		pod.add_child(bar)
+		var legend := HBoxContainer.new()
+		legend.alignment = BoxContainer.ALIGNMENT_CENTER
+		legend.add_theme_constant_override("separation", 14)
+		pod.add_child(legend)
+		var pod_cols := [Color("#D4A017"), Color("#9BA7B4"), Color("#B47B45"), UI.DIM]
+		var pod_names := ["1er", "2e", "3e", "reste"]
+		var leg: Array = []
+		for i in 4:
+			var ll := UI.label("%s —" % pod_names[i], 14, pod_cols[i], 800)
+			leg.append(ll)
+			legend.add_child(ll)
 		var prof_cb := func(info: Dictionary) -> void:
 			var s: Dictionary = info.get("stats", {})
 			var g: int = s.get("games", 0)
 			var w: int = s.get("wins", 0)
 			var b := _wr_badge(g, w)
-			badge.text = "— %s —" % b.label
-			badge.add_theme_color_override("font_color", b.color)
+			badge.text = b.label
+			badge.add_theme_stylebox_override("normal",
+				UI.sb(b.color, b.color.darkened(0.25), 8, 2))
+			t_elo.text = str(s.get("elo", 1000))
+			t_games.text = str(g)
+			t_calza.text = str(s.get("calzas", 0))
+			t_dice.text = str(s.get("dice_lost", 0))
 			var places: Array = s.get("places", [])
-			var pct := func(i: int) -> float:
-				return 100.0 * int(places[i] if i < places.size() else 0) / maxi(g, 1)
+			var pl := func(i: int) -> float:
+				return float(int(places[i]) if i < places.size() else 0) / maxi(g, 1)
 			var reste := 0
 			for i in range(3, places.size()):
 				reste += int(places[i])
-			stats.text = "ELO %d\n%d parties\n#1 : %.0f%%   #2 : %.0f%%   #3 : %.0f%%   reste : %.0f%%\n%d calzas · %d dés perdus" % [
-				s.get("elo", 1000), g, pct.call(0), pct.call(1), pct.call(2),
-				100.0 * reste / maxi(g, 1),
-				s.get("calzas", 0), s.get("dice_lost", 0)]
-			stats.add_theme_color_override("font_color", UI.INK)
+			var shares := [pl.call(0), pl.call(1), pl.call(2), reste / float(maxi(g, 1))]
+			bar.set_shares(shares, pod_cols)
+			for i in 4:
+				leg[i].text = "%s %.0f%%" % [pod_names[i], 100.0 * shares[i]]
 			var acct: Dictionary = info.get("account", {})
 			if acct.get("avatar", false):
 				Net.account_info["avatar"] = true
@@ -1168,7 +1264,8 @@ func _fetch_avatar(tr: TextureRect, account_id: int) -> void:
 		if code == 200 and is_instance_valid(tr):
 			var img := Image.new()
 			if img.load_png_from_buffer(body) == OK:
-				tr.texture = ImageTexture.create_from_image(img))
+				tr.texture = ImageTexture.create_from_image(img)
+				tr.visible = true)
 	req.request("%s/avatars/%d.png?t=%d" % [Net.http_base(), account_id,
 		int(Time.get_unix_time_from_system())])
 
