@@ -222,8 +222,8 @@ func list_rooms() -> void: _send({"type": "list_rooms"})
 # du jeton suivent). login rattache le jeton au compte existant.
 func acc_register(pseudo: String, email: String, pass_: String) -> void:
 	_send({"type": "register", "name": pseudo, "email": email, "pass": pass_})
-func acc_login(email: String, pass_: String) -> void:
-	_send({"type": "login", "email": email, "pass": pass_})
+func acc_login(ident: String, pass_: String) -> void:
+	_send({"type": "login", "name": ident, "pass": pass_}) # pseudo ou email (#63)
 func acc_logout() -> void: _send({"type": "logout"})
 func acc_profile() -> void: _send({"type": "profile"})
 func friend_add(pseudo: String) -> void: _send({"type": "friend_add", "target": pseudo})

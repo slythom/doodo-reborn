@@ -98,6 +98,13 @@ func TestRegisterLoginLogout(t *testing.T) {
 	if e.Code != "bad_credentials" {
 		t.Fatalf("attendu bad_credentials, got %+v", e)
 	}
+
+	// Login par pseudo (name, #63) : même résultat que par email.
+	c.send(t, map[string]any{"type": "login", "name": "Alice", "pass": "motdepasse42"})
+	acc = decode[protocol.AccountInfo](t, c.recv(t, "account", 5*time.Second))
+	if acc.Pseudo != "alice" {
+		t.Fatalf("login par pseudo: %+v", acc)
+	}
 }
 
 func TestRegisterValidation(t *testing.T) {

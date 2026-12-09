@@ -957,9 +957,9 @@ func _account_modal() -> void:
 			+ "T'inscrire rattache tes parties d'invité au compte.", 17, UI.DIM, 600)
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		m.add_child(d)
-		var pe := _line_edit("Pseudo", 20)
+		var pe := _line_edit("Pseudo (ou email pour se connecter)", 60)
 		pe.text = _name_edit.text
-		var ee := _line_edit("Email", 60)
+		var ee := _line_edit("Email (inscription)", 60)
 		var pw := _line_edit("Mot de passe (8 min)", 60)
 		pw.secret = true
 		m.add_child(pe)
@@ -973,7 +973,7 @@ func _account_modal() -> void:
 		var log := UI.button("SE CONNECTER", "btn", true)
 		log.pressed.connect(func() -> void:
 			_acc_send(func() -> void:
-				Net.acc_login(ee.text.strip_edges(), pw.text), status))
+				Net.acc_login(pe.text.strip_edges(), pw.text), status))
 		m.add_child(log)
 	m.add_child(status)
 	# Erreurs propres à la modale (bad_credentials, pseudo_taken…) +

@@ -132,9 +132,21 @@ func (h *Hub) login(c *conn, s *session, m protocol.ClientMsg) {
 		h.sendErr(c, "throttled", "trop de tentatives — réessaie dans une minute")
 		return
 	}
-	a, err := h.store.AccountByEmail(strings.TrimSpace(m.Email))
-	if err != nil || !checkPass(a.PassHash, m.Pass) {
-		h.sendErr(c, "bad_credentials", "email ou mot de passe incorrect")
+	// Identifiant = pseudo ou email : `name` (nouveau champ, #63) prime ;
+	// `email` seul = anciens clients. Le lookup suit la présence de « @ ».
+	ident := strings.TrimSpace(m.Name)
+	if ident == "" {
+		ident = strings.TrimSpace(m.Email)
+	}
+	var a *store.Account
+	var err error
+	if strings.Contains(ident, "@") {
+		a, err = h.store.AccountByEmail(ident)
+	} else {
+		a, err = h.store.AccountByPseudo(ident)
+	}
+	if err != nil || a == nil || !checkPass(a.PassHash, m.Pass) {
+		h.sendErr(c, "bad_credentials", "pseudo ou mot de passe incorrect")
 		return
 	}
 	if err := h.store.LinkAccount(s.token, a.ID); err != nil {

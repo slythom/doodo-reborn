@@ -56,7 +56,7 @@ ferme la connexion.
 | `rematch` | — | Revanche après `game_over` (retour en salle d'attente) |
 | `leave` | — | Quitte la salle (≠ déconnexion : pas de grace period) |
 | `register` | `pseudo`, `email`, `password` | Inscription = conversion : lie le jeton au nouveau compte (les participations du jeton deviennent celles du compte) |
-| `login` | `email`, `password` | Connexion : lie le jeton au compte (idempotent) |
+| `login` | `name` (pseudo ou email), `password` | Connexion : lie le jeton au compte (idempotent). `email` seul = rétrocompatible |
 | `logout` | — | Délie le jeton du compte (la session devient invité) |
 | `profile` | — | Demande les stats du compte (`profile` en réponse ; refus `guest` pour un invité) |
 | `friend_add` | `target` = pseudo | Demande d'ami (acceptation requise ; notifie la cible si connectée) |
