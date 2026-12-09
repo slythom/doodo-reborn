@@ -547,19 +547,35 @@ func TestGodDice(t *testing.T) {
 	if lastBob[len(lastBob)-1].Options.GodMode {
 		t.Error("bob ne devrait pas voir god_mode actif dans ses options")
 	}
-	// Trop tard : une enchère est posée — le tirage est figé pour la manche.
-	bidder, caller := "u1", "u2"
+	// #62 : la fenêtre se ferme à l'enchère DU CRÉATEUR, pas à celle d'un
+	// adversaire — si u2 ouvre la manche, u1 peut encore choisir ses dés.
+	bidder := "u1"
 	if r.seats[r.game.Turn].ID == "u2" {
-		bidder, caller = "u2", "u1"
+		bidder = "u2"
 	}
 	if err := r.Act(bidder, game.Action{Type: game.ActionBid, Bid: game.Bid{Quantity: 1, Value: 4}}); err != nil {
 		t.Fatalf("bid: %v", err)
 	}
-	if err := r.GodDice("u1", []int{6, 6, 6}); err != ErrTooLate {
-		t.Fatalf("après enchère: attendu ErrTooLate, reçu %v", err)
+	if bidder == "u2" {
+		// Un autre joueur a ouvert : le créateur peut encore choisir.
+		dice := make([]int, r.game.Players[seat].DiceCount)
+		for i := range dice {
+			dice[i] = 6
+		}
+		if err := r.GodDice("u1", dice); err != nil {
+			t.Fatalf("après ouverture adverse: %v", err)
+		}
+		// … jusqu'à sa propre enchère.
+		if err := r.Act("u1", game.Action{Type: game.ActionBid, Bid: game.Bid{Quantity: 1, Value: 5}}); err != nil {
+			t.Fatalf("bid u1: %v", err)
+		}
+	}
+	// Le créateur a enchéri → le tirage est figé pour la manche.
+	if err := r.GodDice("u1", []int{6, 6, 6}); err != ErrAlreadyBid {
+		t.Fatalf("après enchère du créateur: attendu ErrAlreadyBid, reçu %v", err)
 	}
 	// Manche suivante (démarrée en synchrone par le dudo) : la fenêtre rouvre.
-	if err := r.Act(caller, game.Action{Type: game.ActionDudo}); err != nil {
+	if err := r.Act("u2", game.Action{Type: game.ActionDudo}); err != nil {
 		t.Fatalf("dudo: %v", err)
 	}
 	if r.game.Players[seat].Alive {

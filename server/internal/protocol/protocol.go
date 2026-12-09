@@ -220,6 +220,7 @@ type View struct {
 	YourSeat     int      `json:"your_seat"`         // -1 pour les spectateurs
 	Creator      bool     `json:"creator,omitempty"` // tu es le créateur de la table
 	God          bool     `json:"god,omitempty"`     // tu es le créateur en mode dieu (§4.5)
+	YouBid       bool     `json:"you_bid,omitempty"` // ton siège a enchéri cette manche (#62)
 	StealPending int      `json:"steal_pending"`     // calzeur devant choisir sa victime, -1 sinon (§1.5)
 	// Millisecondes restantes au joueur de tour / choisissant sa victime.
 	// Durée résiduelle (pas timestamp) : insensible au décalage d'horloge.

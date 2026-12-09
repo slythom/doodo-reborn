@@ -132,6 +132,7 @@ type Game struct {
 	Bidder   int // -1 si aucune enchère dans la manche
 	Current  Bid
 	HasBid   bool
+	Bids     map[int]bool // sièges ayant enchéri dans la manche (#62 : borne god_dice)
 	Palifico bool // la manche courante est une palifico
 	Over     bool
 	Winner   int // -1 tant que la partie n'est pas finie
@@ -175,6 +176,7 @@ func New(opts Options, ids []string, rng *rand.Rand) (*Game, error) {
 		Opts:            opts,
 		Bidder:          -1,
 		Winner:          -1,
+		Bids:            map[int]bool{},
 		palificoTrigger: map[int]bool{},
 		palificoUsed:    map[int]bool{},
 		roll:            func() int { return 1 + rng.Intn(6) },
@@ -214,6 +216,7 @@ func (g *Game) Apply(p int, a Action) ([]Event, error) {
 			return nil, ErrIllegalBid
 		}
 		g.Current, g.Bidder, g.HasBid = a.Bid, p, true
+		g.Bids[p] = true
 		if g.Palifico && g.fixedV == 0 {
 			g.fixedV = a.Bid.Value // le premier enchérisseur fixe la valeur
 		}
@@ -508,6 +511,7 @@ func (g *Game) startRound(starter int) []Event {
 	var evs []Event
 	g.Round++
 	g.HasBid = false
+	g.Bids = map[int]bool{}
 	g.Bidder = -1
 	g.fixedV = 0
 	g.Palifico = false

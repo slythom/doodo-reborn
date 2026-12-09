@@ -413,8 +413,10 @@ func _update_god_bar() -> void:
 	var me := _player_by_seat(view.get("your_seat", -1))
 	var vals := UI.arr(me.get("dice"))
 	var round_no: int = view.get("round", 0)
+	# Fenêtre ouverte tant que JE n'ai pas enchéri (#62) — une ouverture
+	# adverse ne ferme plus la barre.
 	if not view.get("god", false) or view.get("state") != "playing" \
-			or view.get("has_bid", false) or view.get("over", false) \
+			or view.get("you_bid", false) or view.get("over", false) \
 			or vals.is_empty() or round_no == _god_done:
 		god_bar.visible = false
 		# Rematch : round repart à 1 — les compteurs de manche doivent suivre.
@@ -1608,7 +1610,7 @@ func _hud() -> void:
 	god_bar.add_theme_constant_override("separation", 8)
 	god_bar.visible = false
 	av.add_child(god_bar)
-	var gl := UI.label("Tes dés —", 16, UI.ORANGE_DK, 800)
+	var gl := UI.label("Tes dés —", 20, Color.WHITE, 800)
 	gl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	god_bar.add_child(gl)
 	god_icons_box = HBoxContainer.new()

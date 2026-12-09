@@ -36,6 +36,7 @@ var (
 	ErrBadOptions     = errors.New("room: options manquantes")
 	ErrTooManyPresent = errors.New("room: plus de joueurs présents que le maximum demandé")
 	ErrTooLate        = errors.New("room: tirage lancé — une enchère est déjà posée")
+	ErrAlreadyBid     = errors.New("room: tirage figé — tu as déjà enchéri cette manche")
 	ErrNotAdmin       = errors.New("room: action réservée à un compte admin")
 )
 
@@ -598,8 +599,9 @@ func (r *Room) Chat(id, text string) {
 }
 
 // GodDice impose le tirage du créateur en mode dieu (§4.5) — valable tant
-// qu'aucune enchère n'est posée dans la manche : le choix remplace le
-// lancer, il ne doit pas pouvoir répondre à une enchère déjà faite.
+// que LE CRÉATEUR n'a pas enchéri dans la manche (#62) : un adversaire qui
+// ouvre la manche ne ferme plus la fenêtre ; enchérir la fige (le choix
+// remplace le lancer, il ne doit pas pouvoir suivre sa propre enchère).
 func (r *Room) GodDice(id string, dice []int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -613,8 +615,8 @@ func (r *Room) GodDice(id string, dice []int) error {
 	if seat < 0 || !r.game.Players[seat].Alive {
 		return ErrNoSuchPlayer
 	}
-	if r.game.HasBid {
-		return ErrTooLate
+	if r.game.Bids[seat] {
+		return ErrAlreadyBid
 	}
 	if err := r.game.SetDice(seat, dice); err != nil {
 		return err
@@ -1092,6 +1094,7 @@ func (r *Room) viewForLocked(m *Member) *protocol.View {
 			pv.PubDice = r.game.Rules().PublicDice(r.game, seat)
 			if p.ID == m.ID {
 				v.YourSeat = seat
+				v.YouBid = r.game.Bids[seat] // fenêtre god_dice (#62)
 			}
 		}
 		v.Players = append(v.Players, pv)

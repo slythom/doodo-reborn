@@ -128,6 +128,7 @@ validation (`error`).
   "over": false, "winner": -1, "ranking": [],
   "your_seat": 0,             // -1 pour les spectateurs
   "creator": true, "god": false,
+  "you_bid": false,           // ton siège a enchéri cette manche (fenêtre god_dice, §4.5)
   "steal_pending": -1         // siège du calzeur devant choisir (Calzone), -1 sinon
 }
 ```
