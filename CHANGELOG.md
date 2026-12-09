@@ -3,6 +3,16 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.11] — 2026-12-09
+
+### Ajouté
+- **Historique des enchères de la manche (#60)** : sous la pill
+  d'enchère courante, une pastille liste les 5 dernières enchères —
+  pastille couleur siège + pseudo + quantité + face (`●Sly 3×⚂`),
+  remise à zéro à chaque manche. Alimentée par les events `bid` déjà
+  diffusés ; un spectateur arrivant en cours de manche ne voit que la
+  suite.
+
 ## [v0.13.10] — 2026-12-07
 
 ### Ajouté
