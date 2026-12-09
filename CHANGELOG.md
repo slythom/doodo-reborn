@@ -3,6 +3,16 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.14] — 2026-12-09
+
+### Modifié
+- **Mode dieu : fenêtre de choix rallongée (#62)** — `god_dice` n'est
+  plus figé à la première enchère de la manche mais à l'enchère **du
+  créateur** : un adversaire qui ouvre ne ferme plus la fenêtre.
+  Nouveau champ `you_bid` dans `View`, `Game.Bids` par siège,
+  `ErrAlreadyBid` dédié ; la barre dieu gate sur `you_bid`.
+- **« Tes dés » plus lisible** : 20px blanc gras (était 16px orange).
+
 ## [v0.13.13] — 2026-12-09
 
 ### Modifié
