@@ -12,6 +12,9 @@ spec:
         - op: replace
           path: /services/signoz-signoz-0/ports/0
           value: "127.0.0.1:3301:8080"
+        - op: add
+          path: /services/signoz-signoz-0/env_file
+          value: ["/root/signoz/.env"]
         - op: replace
           path: /services/ingester/ports
           value: ["127.0.0.1:4317:4317", "127.0.0.1:4318:4318"]
