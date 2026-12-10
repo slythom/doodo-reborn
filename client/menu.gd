@@ -799,14 +799,15 @@ func _info_modal(title: String, desc: String) -> void:
 	ok.pressed.connect(m.close)
 	m.add_child(ok)
 
-# Confirmation avant de quitter la salle d'attente (#65) — même gabarit
-# que le scrim d'abandon de partie (main.gd #28) : fond = annuler.
-func _confirm_leave_lobby() -> void:
+# Modale de confirmation Oui/Non (quitter la salle #65, déconnexion
+# #66) — même gabarit que le scrim d'abandon de partie (main.gd #28) :
+# fond = annuler.
+func _confirm(title: String, msg: String, on_yes: Callable) -> void:
 	var m := UI.open_modal(self, 420)
-	var t := UI.pix_label("QUITTER ?", 14, UI.RED_DK)
+	var t := UI.pix_label(title, 14, UI.RED_DK)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	m.add_child(t)
-	var d := UI.label("Quitter la salle ?", 19, UI.INK, 600)
+	var d := UI.label(msg, 19, UI.INK, 600)
 	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	m.add_child(d)
 	var row := HBoxContainer.new()
@@ -819,8 +820,11 @@ func _confirm_leave_lobby() -> void:
 	var yes := UI.button("OUI", "dudo", true)
 	yes.pressed.connect(func() -> void:
 		m.close()
-		_leave_lobby())
+		on_yes.call())
 	row.add_child(yes)
+
+func _confirm_leave_lobby() -> void:
+	_confirm("QUITTER ?", "Quitter la salle ?", _leave_lobby)
 
 func _leave_lobby() -> void:
 	Net.leave()
@@ -874,7 +878,7 @@ func _stat_tile(parent: Control, caption: String) -> Label:
 	var val := UI.label("—", 26, UI.INK, 800)
 	val.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(val)
-	var cap := UI.label(caption, 12, UI.DIM, 800)
+	var cap := UI.label(caption, 13, Color("#D4A017"), 900)
 	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(cap)
 	return val
@@ -899,7 +903,7 @@ func _account_modal() -> void:
 		head.add_child(hid)
 		hid.add_child(UI.label(str(Net.account_info.get("pseudo", "?")), 26, UI.INK, 800))
 		hid.add_child(UI.label(str(Net.account_info.get("email", "")), 14, UI.DIM, 600))
-		var badge := UI.pill("…", UI.DIM, Color.WHITE, 14)
+		var badge := UI.pill("…", UI.DIM, Color.WHITE, 14, 900)
 		badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		hid.add_child(badge)
 		# Tuiles : gros chiffre + légende, remplies à l'arrivée du profil.
@@ -921,11 +925,14 @@ func _account_modal() -> void:
 		legend.alignment = BoxContainer.ALIGNMENT_CENTER
 		legend.add_theme_constant_override("separation", 14)
 		pod.add_child(legend)
-		var pod_cols := [Color("#D4A017"), Color("#9BA7B4"), Color("#B47B45"), UI.DIM]
+		var pod_cols := [Color("#D4A017"), Color("#9BA7B4"), Color("#B47B45"), UI.BG]
 		var pod_names := ["1er", "2e", "3e", "reste"]
 		var leg: Array = []
 		for i in 4:
-			var ll := UI.label("%s —" % pod_names[i], 14, pod_cols[i], 800)
+			# « reste » = fond des tuiles dans la barre ; sa légende reste
+			# en DIM sinon elle serait invisible (fond sur fond).
+			var lc: Color = pod_cols[i] if i < 3 else UI.DIM
+			var ll := UI.label("%s —" % pod_names[i], 14, lc, 900)
 			leg.append(ll)
 			legend.add_child(ll)
 		var prof_cb := func(info: Dictionary) -> void:
@@ -970,8 +977,13 @@ func _account_modal() -> void:
 				Net.account_info["avatar"] = true
 				_fetch_avatar(av, int(Net.account_info.get("id", 0)))))
 		m.add_child(av_btn)
-		var out := UI.button("SE DÉCONNECTER", "btn", true)
-		out.pressed.connect(func() -> void: _acc_send(func() -> void: Net.acc_logout(), status))
+		var out := UI.button("SE DÉCONNECTER", "dudo", true)
+		out.pressed.connect(func() -> void:
+			_confirm("SE DÉCONNECTER ?", "Se déconnecter ?", func() -> void:
+				# _acc_send avant m.close() : status vit dans l'arbre de m
+				# (libéré au close) — la requête part d'abord.
+				_acc_send(func() -> void: Net.acc_logout(), status)
+				m.close()))
 		m.add_child(out)
 	else:
 		var d := UI.label("Un compte réserve ton pseudo et garde tes stats. " \

@@ -195,11 +195,13 @@ static func font_pix() -> Font:
 		_f_pix = load(FONT_PIX)
 	return _f_pix
 
-# FontVariation à un poids donné (fonts variables, axe wght).
+# FontVariation à un poids donné : l'axe wght de la fonte variable n'est
+# pas honoré par le TextServer (variation_opentype sans effet, #66) —
+# on simule via embolden : 400→0, 600→0.5, 800→1.0, 900→1.25.
 static func font_w(wght: int, disp := false) -> FontVariation:
 	var fv := FontVariation.new()
 	fv.base_font = font_disp() if disp else font()
-	fv.variation_opentype = {"wght": wght}
+	fv.variation_embolden = maxf(0.0, float(wght - 400) / 400.0)
 	return fv
 
 # StyleBox « soft plastic » : fond plat, bordure claire, biseau inférieur dur
