@@ -33,12 +33,20 @@ Stack self-hosted installée via Foundry (`foundryctl`) sur le VPS.
   les 30 s. `httpcheck.status{http.status_class="2xx"}` vaut 1 quand le
   site répond — alerte à créer dans l'UI sur 2xx=0 ou 5xx>0.
 
-- Alerting mail : les vars `SIGNOZ_EMAILING_SMTP_*` vivent dans
-  `~/signoz/.env` (chmod 600, NON versionné — secrets) monté via
-  `env_file` sur `signoz-signoz-0`. Attention : c'est bien
-  `EMAILING_SMTP_*`, les versions plates (`EMAILING_FROM`…) font crasher
-  au boot (« parse 'from' address »). Test : Settings → Notification
-  Channels → bouton Test du channel email.
+- Alerting mail : secrets dans `~/signoz/.env` (chmod 600, NON
+  versionné) monté via `env_file` sur `signoz-signoz-0`. DEUX familles
+  de vars, toutes deux requises :
+  - `SIGNOZ_EMAILING_SMTP_*` — mails système (invitations, reset).
+    Attention : c'est bien `EMAILING_SMTP_*`, les versions plates
+    (`EMAILING_FROM`…) font crasher au boot (« parse 'from' address »).
+  - `SIGNOZ_ALERTMANAGER_SIGNOZ_GLOBAL_SMTP__{SMARTHOST,FROM,
+    AUTH__USERNAME,AUTH__PASSWORD,REQUIRE__TLS}` — channel email des
+    alertes (le `smarthost` du channel retombe sur ce global ; sans lui
+    le bouton Test échoue en « establish connection to server »).
+  Après édition du .env : recréer le container (`docker compose -f
+  ~/signoz/pours/deployment/compose.yaml up -d --force-recreate
+  signoz-signoz-0`) — un simple restart ne recharge pas env_file.
+  Test : Settings → Notification Channels → bouton Test.
 - Règle d'alerte : « Doodo Server HTTP Alert » (httpcheck 2xx < 1 ou
   absent → critical, canal email).
 
