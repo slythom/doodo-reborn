@@ -19,3 +19,19 @@ Stack self-hosted installée via Foundry (`foundryctl`) sur le VPS.
   n'embarque pas le binaire `journalctl`.
 - ClickHouse épinglé 25.12.5 : les builds ≥26.6 exigent AVX2 que le
   CPU du VPS n'a pas.
+- Métriques hôte : receiver `hostmetrics` minimal (cpu/load/memory/
+  filesystem, 30 s), étiqueté `host.name = dev4all-vps`. cpu/mem/load
+  lisent /proc (vue hôte native) ; `filesystem` filtre sur le bind-mount
+  `/hostfs` (= `/` de l'hôte) → `statfs` renvoie le disque racine du VPS
+  via `system.filesystem.usage` (états free/used/reserved). Pas de
+  `pid: host`/`HOST_*` : inutiles pour ces 4 scrapers.
+
+## Pièges casting
+
+- `add` sur un chemin `list/-` AJOUTE à la liste ; `add` sur une clé
+  existante la REMPLACE (un `add /environment` a déjà écrasé les vars
+  du service → utiliser `/environment/-` par variable).
+- Un nom de receiver avec `/` s'échappe en JSON Pointer : `filelog/doodo`
+  → path `/receivers/filelog~1doodo`.
+- Changer `ingester.yaml` ne recrée PAS le container (config montée) :
+  `docker restart signoz-ingester-1` après le cast.

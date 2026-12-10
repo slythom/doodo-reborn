@@ -18,6 +18,9 @@ spec:
         - op: add
           path: /services/ingester/volumes/-
           value: "/var/log/doodo:/var/log/doodo:ro"
+        - op: add
+          path: /services/ingester/volumes/-
+          value: "/:/hostfs:ro"
     - target: "deployment/ingester/ingester.yaml"
       operations:
         - op: add
@@ -30,3 +33,20 @@ spec:
         - op: add
           path: /service/pipelines/logs/receivers/-
           value: filelog/doodo
+        - op: add
+          path: /receivers/hostmetrics
+          value:
+            collection_interval: 30s
+            resource:
+              host.name: dev4all-vps
+            scrapers:
+              cpu: {}
+              load: {}
+              memory: {}
+              filesystem:
+                include_mount_points:
+                  mount_points: [/hostfs]
+                  match_type: strict
+        - op: add
+          path: /service/pipelines/metrics/receivers/-
+          value: hostmetrics
