@@ -25,6 +25,9 @@ Stack self-hosted installée via Foundry (`foundryctl`) sur le VPS.
   `/hostfs` (= `/` de l'hôte) → `statfs` renvoie le disque racine du VPS
   via `system.filesystem.usage` (états free/used/reserved). Pas de
   `pid: host`/`HOST_*` : inutiles pour ces 4 scrapers.
+- Sonde dispo : receiver `httpcheck/doodo` ping `GET /healthz` toutes
+  les 30 s. `httpcheck.status{http.status_class="2xx"}` vaut 1 quand le
+  site répond — alerte à créer dans l'UI sur 2xx=0 ou 5xx>0.
 
 ## Pièges casting
 

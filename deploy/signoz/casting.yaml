@@ -50,3 +50,13 @@ spec:
         - op: add
           path: /service/pipelines/metrics/receivers/-
           value: hostmetrics
+        - op: add
+          path: /receivers/httpcheck~1doodo
+          value:
+            collection_interval: 30s
+            targets:
+              - endpoint: https://doodo.sylvainthomas.fr/healthz
+                method: GET
+        - op: add
+          path: /service/pipelines/metrics/receivers/-
+          value: httpcheck/doodo
