@@ -25,6 +25,10 @@ Stack self-hosted installée via Foundry (`foundryctl`) sur le VPS.
   `/hostfs` (= `/` de l'hôte) → `statfs` renvoie le disque racine du VPS
   via `system.filesystem.usage` (états free/used/reserved). Pas de
   `pid: host`/`HOST_*` : inutiles pour ces 4 scrapers.
+- `resource/host` (processeur) injecte `host.name = dev4all-vps` dans
+  le pipeline metrics — requis par la page Infrastructure de l'UI (le
+  champ `resource` du receiver hostmetrics est ignoré, ce n'est pas un
+  stanza input).
 - Sonde dispo : receiver `httpcheck/doodo` ping `GET /healthz` toutes
   les 30 s. `httpcheck.status{http.status_class="2xx"}` vaut 1 quand le
   site répond — alerte à créer dans l'UI sur 2xx=0 ou 5xx>0.

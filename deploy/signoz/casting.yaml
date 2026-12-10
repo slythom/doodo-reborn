@@ -37,8 +37,6 @@ spec:
           path: /receivers/hostmetrics
           value:
             collection_interval: 30s
-            resource:
-              host.name: dev4all-vps
             scrapers:
               cpu: {}
               load: {}
@@ -60,3 +58,13 @@ spec:
         - op: add
           path: /service/pipelines/metrics/receivers/-
           value: httpcheck/doodo
+        - op: add
+          path: /processors/resource~1host
+          value:
+            attributes:
+              - key: host.name
+                value: dev4all-vps
+                action: insert
+        - op: add
+          path: /service/pipelines/metrics/processors/-
+          value: resource/host
