@@ -1,0 +1,32 @@
+apiVersion: v1alpha1
+kind: Installation
+metadata:
+  name: signoz
+spec:
+  deployment:
+    flavor: compose
+    mode: docker
+  patches:
+    - target: "deployment/compose.yaml"
+      operations:
+        - op: replace
+          path: /services/signoz-signoz-0/ports/0
+          value: "127.0.0.1:3301:8080"
+        - op: replace
+          path: /services/ingester/ports
+          value: ["127.0.0.1:4317:4317", "127.0.0.1:4318:4318"]
+        - op: add
+          path: /services/ingester/volumes/-
+          value: "/var/log/doodo:/var/log/doodo:ro"
+    - target: "deployment/ingester/ingester.yaml"
+      operations:
+        - op: add
+          path: /receivers/filelog~1doodo
+          value:
+            include: [/var/log/doodo/app.log]
+            start_at: end
+            resource:
+              service.name: doodo-server
+        - op: add
+          path: /service/pipelines/logs/receivers/-
+          value: filelog/doodo
