@@ -21,6 +21,9 @@ spec:
         - op: add
           path: /services/ingester/volumes/-
           value: "/:/hostfs:ro"
+        - op: add
+          path: /services/ingester/volumes/-
+          value: "/etc/machine-id:/etc/machine-id:ro"
     - target: "deployment/ingester/ingester.yaml"
       operations:
         - op: add
@@ -64,7 +67,16 @@ spec:
             attributes:
               - key: host.name
                 value: dev4all-vps
-                action: insert
+                action: upsert
         - op: add
           path: /service/pipelines/metrics/processors/-
           value: resource/host
+        - op: add
+          path: /processors/resourcedetection
+          value:
+            detectors: [system]
+            system:
+              hostname_sources: [os]
+        - op: add
+          path: /service/pipelines/metrics/processors/0
+          value: resourcedetection
