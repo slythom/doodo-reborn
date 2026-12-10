@@ -310,10 +310,12 @@ static func option_button() -> OptionButton:
 	# Focus manette : anneau plus épais, fond transparent — le stylebox focus
 	# se dessine PAR-DESSUS l'état, un fond opaque masquerait le survol.
 	o.add_theme_stylebox_override("focus", sb(Color(0, 0, 0, 0), BLUE, 8, 3))
-	# Flèche du thème par défaut : pensée pour fond sombre → teinte encre.
+	# Flèche du thème par défaut : pensée pour fond sombre → teinte encre,
+	# et reculée du bord droit (#65).
 	for c in ["icon_normal_color", "icon_hover_color", "icon_pressed_color",
 			"icon_hover_pressed_color", "icon_focus_color"]:
 		o.add_theme_color_override(c, INK)
+	o.add_theme_constant_override("arrow_margin", 16)
 	o.add_theme_color_override("icon_disabled_color", Color(INK, 0.5))
 	# Items du menu déroulant : gros texte, hauteur tactile, survol bleu clair.
 	var p := o.get_popup()
@@ -896,9 +898,9 @@ class ThemeSwitch:
 			queue_redraw()
 
 	func _draw() -> void:
-		# Rail : ardoise nuit quand actif, gris-bleu quand inactif — profil
-		# carré-biseauté (radius faible + bordure), façon sprite.
-		var tr_col := Color("#26324A") if on else Color("#C7D3E2")
+		# Rail : gris-bleu clair quand actif, ardoise nuit quand inactif —
+		# profil carré-biseauté (radius faible + bordure), façon sprite.
+		var tr_col := Color("#C7D3E2") if on else Color("#26324A")
 		var track := UI.px(tr_col, tr_col.darkened(0.35), 6, 2, 0)
 		track.draw(get_canvas_item(), Rect2(Vector2.ZERO, Vector2(W, H)))
 		if has_focus():
@@ -918,7 +920,7 @@ class ThemeSwitch:
 			var txt := "ON" if on else "OFF"
 			var tw: float = f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18).x
 			var tx := 12.0 if on else W - 12.0 - tw
-			var col := Color.WHITE if on else Color("#26324A")
+			var col := Color("#26324A") if on else Color("#C7D3E2")
 			draw_string(f, Vector2(tx, H / 2.0 + 6.5), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, col)
 			return
 		if not icons:

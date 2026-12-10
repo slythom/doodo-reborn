@@ -543,13 +543,10 @@ func _build_ui() -> void:
 
 	# Décor 3D de la table : choisi par le créateur en salle d'attente,
 	# figé au lancement (specs §1.3/§4.1). Id stocké en metadata d'item.
-	var scene_row := HBoxContainer.new()
-	scene_row.add_theme_constant_override("separation", 10)
-	lv.add_child(scene_row)
-	var sl := UI.label("Décor", 21, UI.INK, 700)
-	sl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	scene_row.add_child(sl)
+	# Pas de libellé « Décor » : le curseur ▸ le masquait au focus (#65)
+	# et les choix (Salon/Cimetière/Forêt) se comprennent seuls.
 	_scene_opt = UI.option_button()
+	lv.add_child(_scene_opt)
 	var opt_popup := _scene_opt.get_popup()
 	for s in [["salon", "Salon"], ["cimetiere", "Cimetière — squelettes"], ["foret", "Forêt — aventuriers"]]:
 		_scene_opt.add_item(s[1])
@@ -561,7 +558,6 @@ func _build_ui() -> void:
 		opt_popup.set_item_icon_modulate(i, UI.INK)
 	_scene_opt.item_selected.connect(func(i: int) -> void:
 		Net.set_scene(String(_scene_opt.get_item_metadata(i))))
-	scene_row.add_child(_scene_opt)
 
 	# Options de la table (§1.3/§4.1) : modifiables par l'hôte jusqu'au
 	# lancement, lecture seule pour les invités. Chaque changement renvoie
@@ -663,14 +659,10 @@ func _build_ui() -> void:
 	lv.add_child(fr_btn)
 	_amis_badge(fr_btn)
 
-	_leave_btn = UI.button("QUITTER", "btn", true)
+	_leave_btn = UI.button("QUITTER", "dudo", true)
 	_leave_btn.custom_minimum_size.y = 44
 	_leave_btn.add_theme_font_size_override("font_size", 18)
-	_leave_btn.pressed.connect(func() -> void:
-		Net.leave()
-		_lobby.visible = false
-		_lobby_wrap.visible = false
-		_home.visible = true)
+	_leave_btn.pressed.connect(_confirm_leave_lobby)
 	lv.add_child(_leave_btn)
 
 	# Marge basse de scroll : QUITTER ne colle pas au bord de l'écran.
@@ -806,6 +798,35 @@ func _info_modal(title: String, desc: String) -> void:
 	var ok := UI.button("OK", "primary", true)
 	ok.pressed.connect(m.close)
 	m.add_child(ok)
+
+# Confirmation avant de quitter la salle d'attente (#65) — même gabarit
+# que le scrim d'abandon de partie (main.gd #28) : fond = annuler.
+func _confirm_leave_lobby() -> void:
+	var m := UI.open_modal(self, 420)
+	var t := UI.pix_label("QUITTER ?", 14, UI.RED_DK)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(t)
+	var d := UI.label("Quitter la salle ?", 19, UI.INK, 600)
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(d)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	m.add_child(row)
+	var no := UI.button("NON", "btn", true)
+	no.pressed.connect(m.close)
+	row.add_child(no)
+	var yes := UI.button("OUI", "dudo", true)
+	yes.pressed.connect(func() -> void:
+		m.close()
+		_leave_lobby())
+	row.add_child(yes)
+
+func _leave_lobby() -> void:
+	Net.leave()
+	_lobby.visible = false
+	_lobby_wrap.visible = false
+	_home.visible = true
 
 # Règles de base du Perudo pour l'accueil (#49) — statiques : pas de
 # prise en compte des options de table ici (voir « ? » en jeu pour ça).
