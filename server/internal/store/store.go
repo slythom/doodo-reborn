@@ -60,11 +60,11 @@ type GameRecord struct {
 type Stats struct {
 	Games    int
 	Wins     int
-	Podiums  int    // placement ≤ 3
+	Podiums  int // placement ≤ 3
 	DiceLost int
 	Calzas   int
-	Elo      int    // 1000 + Σ 32·(score−0.5), score = 1−(placement−1)/(n−1)
-	Places   []int  // Places[i] = nb de fois placement i+1 (6 sièges max)
+	Elo      int   // 1000 + Σ 32·(score−0.5), score = 1−(placement−1)/(n−1)
+	Places   []int // Places[i] = nb de fois placement i+1 (6 sièges max)
 }
 
 type Store struct {
@@ -192,6 +192,13 @@ func (s *Store) UpsertToken(token string) error {
 		 ON CONFLICT(token) DO UPDATE SET last_seen = excluded.last_seen`,
 		token, now, now)
 	return err
+}
+
+// TokenExists : le jeton a déjà été émis (persisté via UpsertToken) —
+// sert à n'adopter dans hello que des jetons connus, jamais inventés.
+func (s *Store) TokenExists(token string) bool {
+	var n int
+	return s.db.QueryRow(`SELECT 1 FROM auth_tokens WHERE token = ?`, token).Scan(&n) == nil
 }
 
 // TokenAccount retourne l'account_id lié au jeton (0 = invité).
@@ -344,8 +351,8 @@ func (s *Store) AccountByPseudo(pseudo string) (*Account, error) {
 // Friendship : une ligne friends vue d'un compte — Other = l'autre bout.
 type Friendship struct {
 	OtherID  int64
-	Status   string  // "pending" | "accepted"
-	Incoming bool    // pending ET la demande vient de l'autre
+	Status   string // "pending" | "accepted"
+	Incoming bool   // pending ET la demande vient de l'autre
 }
 
 func friendPair(a, b int64) (int64, int64) {

@@ -915,9 +915,9 @@ func _admin_modal() -> void:
 			dice_btn.pressed.connect(func() -> void: _admin_dice_modal(seat, pd))
 			row.add_child(dice_btn)
 		var pid: String = p.get("id", "")
-		# L'id membre d'un humain est son jeton → on reconnaît sa propre
-		# ligne (le serveur refuserait de toute façon l'auto-expulsion).
-		if pid != Net.token:
+		# Sa propre ligne via l'id public « you » (PlayerView.id n'est plus
+		# le jeton ; le serveur refuserait de toute façon l'auto-expulsion).
+		if pid != String(view.get("you", Net.token)):
 			var kick := UI.button("✕", "btn")
 			kick.custom_minimum_size = Vector2(44, 40)
 			kick.add_theme_font_size_override("font_size", 20)

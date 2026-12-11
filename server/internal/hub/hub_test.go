@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -512,5 +513,62 @@ func TestRemoveBotEndToEnd(t *testing.T) {
 	view = decodeView(t, env)
 	if len(view.Players) != 1 || view.Players[0].Bot {
 		t.Fatalf("bot toujours présent après remove_bot: %+v", view.Players)
+	}
+}
+
+// Audit #2 : un jeton client n'est adopté que s'il est connu du serveur —
+// un jeton inventé (ou au mauvais format) est remplacé, pas enregistré.
+func TestHelloForgedTokenRejected(t *testing.T) {
+	h := New(nil)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	forged := []string{
+		"bot:1",                               // collision avec l'espace de noms bots
+		"short",                               // format invalide (panic token[:8] avant le fix)
+		strings.Repeat("a", 32),               // format valide mais jamais émis
+		strings.Repeat("0123456789abcdef", 2), // idem, hex réaliste
+	}
+	for _, tok := range forged {
+		c := dial(t, wsURL)
+		c.send(t, map[string]any{"type": "hello", "name": "eve", "token": tok})
+		env := c.recv(t, "welcome", 3*time.Second)
+		var w protocol.Welcome
+		raw, _ := json.Marshal(env.Data)
+		_ = json.Unmarshal(raw, &w)
+		if w.Token == tok {
+			t.Errorf("jeton forgé %q adopté tel quel", tok)
+		}
+		if !tokenRe.MatchString(w.Token) {
+			t.Errorf("welcome.token %q n'est pas au format serveur", w.Token)
+		}
+		_ = c.ws.Close(websocket.StatusNormalClosure, "")
+	}
+}
+
+// Audit #2 : un jeton légitime (émis, conn tombée) reste adoptable — la
+// reconnexion d'un invité retrouve sa session.
+func TestHelloKnownTokenAdopted(t *testing.T) {
+	h := New(nil)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	a := dial(t, wsURL)
+	tokA := hello(t, a, "alice")
+	_ = a.ws.Close(websocket.StatusNormalClosure, "")
+	// Laisse le hub enregistrer la fermeture (onClose asynchrone).
+	time.Sleep(100 * time.Millisecond)
+
+	b := dial(t, wsURL)
+	defer b.ws.Close(websocket.StatusNormalClosure, "")
+	b.send(t, map[string]any{"type": "hello", "name": "alice", "token": tokA})
+	env := b.recv(t, "welcome", 3*time.Second)
+	var w protocol.Welcome
+	raw, _ := json.Marshal(env.Data)
+	_ = json.Unmarshal(raw, &w)
+	if w.Token != tokA {
+		t.Errorf("jeton connu non adopté : got %q, want %q", w.Token, tokA)
 	}
 }

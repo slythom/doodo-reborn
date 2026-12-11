@@ -921,8 +921,9 @@ func TestAdminSeeAllDice(t *testing.T) {
 		}
 	}
 	v2 := r.viewForLocked(r.memberLocked("u2"))
+	u2pub := r.memberLocked("u2").PubID
 	for _, p := range v2.Players {
-		if p.ID != "u2" && len(p.Dice) != 0 {
+		if p.ID != u2pub && len(p.Dice) != 0 {
 			t.Fatalf("joueur normal ne devrait pas voir les dés de %s", p.Name)
 		}
 	}
@@ -999,14 +1000,15 @@ func TestAdminKickInGame(t *testing.T) {
 	}
 	// L'expulsé disparaît de la vue admin, mais reste visible (éliminé)
 	// pour les autres membres.
+	u2pub := r.memberLocked("u2").PubID
 	for _, p := range r.viewForLocked(r.memberLocked("u3")).Players {
-		if p.ID == "u2" {
+		if p.ID == u2pub {
 			t.Error("le joueur expulsé devrait sortir de la vue admin")
 		}
 	}
 	var stillThere bool
 	for _, p := range r.viewForLocked(r.memberLocked("u1")).Players {
-		if p.ID == "u2" {
+		if p.ID == u2pub {
 			stillThere = true
 		}
 	}
@@ -1040,5 +1042,43 @@ func TestAdminResolveAndEnd(t *testing.T) {
 	// Non-admin : rien.
 	if err := r.AdminResolve("u1"); err != ErrNotAdmin {
 		t.Fatalf("attendu ErrNotAdmin, got %v", err)
+	}
+}
+
+// Audit #1 : PlayerView.id ne diffuse plus le jeton de session — les ids
+// exposés sont les PubID opaques, et les cibles kick/removal se résolvent
+// sur ces ids publics.
+func TestViewOpaqueIDs(t *testing.T) {
+	r, _, _ := newRoom(t)
+	r.Join(&Member{ID: "u2", Name: "bob"})
+	v := r.viewForLocked(r.memberLocked("u2"))
+	if v.You == "" || v.You == "u2" {
+		t.Errorf("view.you doit être l'id public opaque, got %q", v.You)
+	}
+	hostPub := r.memberLocked("u1").PubID
+	if v.Host != hostPub {
+		t.Errorf("view.host=%q, want id public de l'hôte %q", v.Host, hostPub)
+	}
+	for _, p := range v.Players {
+		if p.ID == "u1" || p.ID == "u2" {
+			t.Errorf("PlayerView.id fuite l'id interne : %q", p.ID)
+		}
+	}
+	// Ciblage par id public.
+	if err := r.Kick("u1", r.memberLocked("u2").PubID); err != nil {
+		t.Fatalf("kick par id public : %v", err)
+	}
+}
+
+// Audit #8 : l'hôte ne peut pas expulser en cours de partie — retirer le
+// membre casserait les sièges (AdminKick fait un abandon propre à la place).
+func TestKickRejectedWhilePlaying(t *testing.T) {
+	r, _, _ := newRoom(t)
+	r.Join(&Member{ID: "u2", Name: "bob"})
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Kick("u1", r.memberLocked("u2").PubID); err != ErrAlreadyStarted {
+		t.Fatalf("kick en partie = %v, want ErrAlreadyStarted", err)
 	}
 }

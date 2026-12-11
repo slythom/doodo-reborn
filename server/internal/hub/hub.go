@@ -14,9 +14,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"runtime/debug"
 	"sort"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/coder/websocket"
 
@@ -91,8 +95,10 @@ func (h *Hub) Handler() http.Handler {
 
 func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
-		// Origins non vérifiées en dev — à restreindre en prod.
-		InsecureSkipVerify: true,
+		// Les clients natifs (Godot) n'envoient pas d'en-tête Origin et
+		// passent toujours ; seules les origines de notre domaine sont
+		// admises pour les clients navigateur (audit #10).
+		OriginPatterns: []string{"doodo.sylvainthomas.fr", "*.sylvainthomas.fr", "localhost", "127.0.0.1"},
 	})
 	if err != nil {
 		slog.Warn("ws accept", "err", err)
@@ -147,12 +153,18 @@ func (h *Hub) pingPump(c *conn) {
 }
 
 func (h *Hub) readPump(ctx context.Context, c *conn) {
+	var sess *session
 	defer func() {
+		// Un panic dans hello/dispatch ne doit jamais emporter le process :
+		// la connexion meurt, les autres survivent (audit #3/#6).
+		if p := recover(); p != nil {
+			slog.Error("panic dans readPump", "panic", p, "stack", string(debug.Stack()))
+			h.onClose(c, sess)
+		}
 		_ = c.ws.Close(websocket.StatusNormalClosure, "bye")
 		close(c.done)
 	}()
 	// Premier message obligatoire : hello (token + pseudo).
-	var sess *session
 	for {
 		_, data, err := c.ws.Read(ctx)
 		if err != nil {
@@ -297,7 +309,22 @@ func (h *Hub) gameAction(c *conn, s *session, m protocol.ClientMsg) {
 
 func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 	token := m.Token
-	name := m.Name
+	// Un jeton n'est adopté que s'il a été émis par le serveur et qu'il
+	// est encore connu — sinon le client pourrait choisir n'importe quel
+	// identifiant : collision avec un bot:N, bannissement contourné
+	// (r.kicked est clé par id), oracle sur les tokens existants.
+	if !tokenRe.MatchString(token) {
+		token = ""
+	}
+	if token != "" {
+		h.mu.Lock()
+		_, known := h.sessions[token]
+		h.mu.Unlock()
+		if !known && (h.store == nil || !h.store.TokenExists(token)) {
+			token = ""
+		}
+	}
+	name := cleanName(m.Name)
 	if name == "" {
 		name = "invité"
 	}
@@ -393,7 +420,7 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 		s.room.Reconnected(s.member)
 	}
 	h.deliver(c, protocol.Envelope{Type: "welcome", Data: h.welcomeFor(s)})
-	slog.Info("hello", "token", token[:8], "name", name, "rejoin", s.room != nil)
+	slog.Info("hello", "name", name, "rejoin", s.room != nil)
 	return s
 }
 
@@ -637,7 +664,7 @@ func (h *Hub) emit(to []string, env protocol.Envelope) {
 			for i := range v.Players {
 				p := &v.Players[i]
 				if !p.Bot {
-					p.Account, p.Avatar, p.Games, p.Wins = h.playerMetaLocked(p.ID)
+					p.Account, p.Avatar, p.Games, p.Wins = h.playerMetaLocked(p.MemberID)
 				}
 			}
 		}
@@ -740,6 +767,24 @@ func newToken() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+// tokenRe : le format exact produit par newToken — 32 hexadécimaux.
+var tokenRe = regexp.MustCompile(`^[a-f0-9]{32}$`)
+
+// cleanName assainit un pseudo client : caractères de contrôle retirés
+// (injection dans les logs, json struct loggué avec %+v) et 32 runes max.
+func cleanName(s string) string {
+	rs := []rune(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+	if len(rs) > 32 {
+		rs = rs[:32]
+	}
+	return string(rs)
 }
 
 func (h *Hub) newCode() string {

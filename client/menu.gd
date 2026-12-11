@@ -1615,7 +1615,10 @@ func _on_view(v: Dictionary) -> void:
 		c.queue_free()
 	for c in _bots_box.get_children():
 		c.queue_free()
-	var is_host: bool = v.get("host", "") == Net.token
+	# Identité via l'id membre public « you » (audit : PlayerView.id n'est
+	# plus le jeton). Repli sur le jeton pour les serveurs antérieurs.
+	var self_id: String = v.get("you", Net.token)
+	var is_host: bool = v.get("host", "") == self_id
 	# Réglages persistés (#34) : une fois par salle, sinon la boucle
 	# room_state → set_options → room_state serait infinie.
 	if entering and is_host and _opts_applied_for != v.get("code", ""):
@@ -1652,7 +1655,7 @@ func _on_view(v: Dictionary) -> void:
 			# id membre == jeton ; les serveurs sans PlayerView.id comparent
 			# le pseudo affiché.
 			var pid := String(p.get("id", ""))
-			var is_self: bool = pid == Net.token or \
+			var is_self: bool = pid == self_id or \
 				(pid == "" and p.get("name") == _name_edit.text)
 			if not is_self:
 				var pname := String(p.get("name", ""))

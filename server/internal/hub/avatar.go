@@ -21,13 +21,14 @@ import (
 
 	"golang.org/x/image/draw"
 
-	_ "image/jpeg"           // décodage jpeg
 	_ "golang.org/x/image/webp" // décodage webp
+	_ "image/jpeg"              // décodage jpeg
 )
 
 const (
-	avatarSize    = 128          // px de côté — badge profil et futurs emplacements
-	avatarMaxBody = 1024 * 1024  // 1 Mio — largement assez pour une photo de tél.
+	avatarSize    = 128         // px de côté — badge profil et futurs emplacements
+	avatarMaxBody = 1024 * 1024 // 1 Mio — largement assez pour une photo de tél.
+	avatarMaxDim  = 4096        // px — un 1 Mio compressé peut décoder en 100+ Mio
 )
 
 // avatarUpload : POST /avatar — Authorization: Bearer <jeton de session>.
@@ -51,6 +52,18 @@ func (h *Hub) avatarUpload(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, "image trop lourde (1 Mio max)", http.StatusRequestEntityTooLarge)
+		return
+	}
+	// DecodeConfig d'abord : les dimensions déclarées en en-tête sont
+	// contrôlées AVANT l'allocation du décodage — sinon une image 1 Mio
+	// compressée déclarant 30000×30000 px épuise la mémoire (audit #11).
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil {
+		http.Error(w, "format d'image non reconnu (png, jpeg, webp)", http.StatusBadRequest)
+		return
+	}
+	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > avatarMaxDim || cfg.Height > avatarMaxDim {
+		http.Error(w, "dimensions d'image excessives", http.StatusBadRequest)
 		return
 	}
 	src, _, err := image.Decode(bytes.NewReader(body))

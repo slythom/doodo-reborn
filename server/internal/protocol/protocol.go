@@ -183,7 +183,8 @@ type FriendsList struct {
 // ---- État de la salle (snapshot, specs §4 : complet à chaque changement) ----
 
 type PlayerView struct {
-	ID        string `json:"id"`   // id membre (token invité, bot:N) — sert aux cibles kick/remove_bot
+	ID        string `json:"id"`   // id membre public opaque (jamais le jeton de session) — cibles kick/remove_bot
+	MemberID  string `json:"-"`    // id interne (jeton) — enrichissement compte côté hub, non sérialisé
 	Seat      int    `json:"seat"` // -1 tant que la partie n'a pas commencé
 	Name      string `json:"name"`
 	Bot       bool   `json:"bot"`
@@ -204,7 +205,8 @@ type View struct {
 	Name       string       `json:"name"` // « Table de <pseudo> »
 	State      string       `json:"state"`
 	Options    Options      `json:"options"`
-	Host       string       `json:"host"`
+	Host       string       `json:"host"` // id membre public de l'hôte
+	You        string       `json:"you"`  // ton propre id membre public — compare à host/players[].id
 	Players    []PlayerView `json:"players"`
 	Spectators int          `json:"spectators"`
 	// En jeu

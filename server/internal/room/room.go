@@ -8,6 +8,8 @@
 package room
 
 import (
+	crand "crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -51,6 +53,7 @@ type TimerFunc func(d time.Duration, f func()) interface{ Stop() bool }
 
 type Member struct {
 	ID            string
+	PubID         string // identifiant opaque diffusé dans PlayerView.ID — le jeton (ID) ne doit jamais fuiter
 	Name          string
 	Bot           bool
 	Connected     bool
@@ -80,10 +83,10 @@ type Room struct {
 	rng      *rand.Rand
 	newTimer TimerFunc
 
-	timer     interface{ Stop() bool }
-	timerGen  int
+	timer      interface{ Stop() bool }
+	timerGen   int
 	abandonTmr interface{ Stop() bool }
-	botSeq    int
+	botSeq     int
 	// Échéance du timer de tour armé (humain uniquement) — exposée en
 	// durée résiduelle dans la vue pour la jauge client (#22).
 	turnDeadline time.Time
@@ -127,6 +130,9 @@ func New(code string, creator *Member, opts protocol.Options, rng *rand.Rand, em
 		rng = rand.New(rand.NewSource(rand.Int63()))
 	}
 	creator.Connected = true
+	if creator.PubID == "" {
+		creator.PubID = pubID()
+	}
 	r := &Room{
 		Code:       code,
 		Name:       "Table de " + creator.Name,
@@ -154,6 +160,9 @@ func (r *Room) Join(m *Member) error {
 	defer r.mu.Unlock()
 	if r.kicked[m.ID] {
 		return ErrKicked
+	}
+	if m.PubID == "" {
+		m.PubID = pubID()
 	}
 	if r.State == "playing" {
 		if !r.Opts.Spectators {
@@ -191,7 +200,8 @@ func (r *Room) AddBot(byID string) (*Member, error) {
 		return nil, ErrFull
 	}
 	r.botSeq++
-	m := &Member{ID: fmt.Sprintf("bot:%d", r.botSeq), Name: fmt.Sprintf("Bot %d", r.botSeq), Bot: true, Connected: true}
+	botID := fmt.Sprintf("bot:%d", r.botSeq)
+	m := &Member{ID: botID, PubID: botID, Name: fmt.Sprintf("Bot %d", r.botSeq), Bot: true, Connected: true}
 	r.players = append(r.players, m)
 	r.broadcastLocked()
 	return m, nil
@@ -203,32 +213,42 @@ func (r *Room) RemoveBot(byID, botID string) error {
 	if byID != r.Host {
 		return ErrNotHost
 	}
-	for i, m := range r.players {
-		if m.ID == botID && m.Bot {
+	m := r.memberByWireLocked(botID)
+	if m == nil || !m.Bot {
+		return ErrNoSuchTarget
+	}
+	for i, p := range r.players {
+		if p == m {
 			r.players = append(r.players[:i], r.players[i+1:]...)
-			r.broadcastLocked()
-			return nil
+			break
 		}
 	}
-	return ErrNoSuchTarget
+	r.broadcastLocked()
+	return nil
 }
 
-// Kick expulse un joueur de la salle — banni pour la durée de la table (§3.1).
+// Kick expulse un joueur de la salle — banni pour la durée de la table
+// (§3.1). Salle d'attente uniquement : en partie, retirer le membre
+// casserait l'indexation des sièges — voir AdminKick (abandon) pour ce cas.
+// targetID est l'id membre PUBLIC (PlayerView.id), jamais un jeton.
 func (r *Room) Kick(byID, targetID string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if byID != r.Host {
 		return ErrNotHost
 	}
-	if targetID == byID {
-		return ErrCannotKickSelf
+	if r.State != "lobby" {
+		return ErrAlreadyStarted
 	}
-	m := r.memberLocked(targetID)
+	m := r.memberByWireLocked(targetID)
 	if m == nil {
 		return ErrNoSuchTarget
 	}
-	r.kicked[targetID] = true
-	r.emitLocked([]string{targetID}, protocol.Envelope{Type: "notice", Data: protocol.Notice{Kind: "kicked"}})
+	if m.ID == byID {
+		return ErrCannotKickSelf
+	}
+	r.kicked[m.ID] = true
+	r.emitLocked([]string{m.ID}, protocol.Envelope{Type: "notice", Data: protocol.Notice{Kind: "kicked"}})
 	r.removeLocked(m)
 	r.broadcastLocked()
 	return nil
@@ -670,17 +690,17 @@ func (r *Room) AdminKick(byID, targetID string) error {
 	if !r.isAdminLocked(byID) {
 		return ErrNotAdmin
 	}
-	if targetID == byID {
-		return ErrCannotKickSelf
-	}
-	m := r.memberLocked(targetID)
+	m := r.memberByWireLocked(targetID)
 	if m == nil {
 		return ErrNoSuchTarget
 	}
-	r.kicked[targetID] = true
-	r.emitLocked([]string{targetID}, protocol.Envelope{Type: "notice", Data: protocol.Notice{Kind: "kicked"}})
+	if m.ID == byID {
+		return ErrCannotKickSelf
+	}
+	r.kicked[m.ID] = true
+	r.emitLocked([]string{m.ID}, protocol.Envelope{Type: "notice", Data: protocol.Notice{Kind: "kicked"}})
 	if r.State == "playing" {
-		seat := r.seatOfLocked(targetID)
+		seat := r.seatOfLocked(m.ID)
 		m.Connected = false
 		if seat >= 0 && r.game.Players[seat].Alive {
 			evs := r.game.Abandon(seat)
@@ -780,6 +800,43 @@ func (r *Room) memberLocked(id string) *Member {
 		}
 	}
 	return r.spectators[id]
+}
+
+// memberByWireLocked résout un id reçu du client (PlayerView.id) : d'abord
+// l'id public opaque, puis — compat tests/clients plus anciens — l'id
+// interne. L'id interne n'est plus jamais diffusé, donc cette seconde
+// branche n'offre aucun oracle : il faut déjà connaître le jeton.
+func (r *Room) memberByWireLocked(w string) *Member {
+	for _, m := range r.players {
+		if m.PubID == w || m.ID == w {
+			return m
+		}
+	}
+	for _, m := range r.spectators {
+		if m.PubID == w || m.ID == w {
+			return m
+		}
+	}
+	return nil
+}
+
+// pubIDOfLocked traduit un id interne (Host/Creator) en id public pour la
+// vue — "" si le membre est inconnu.
+func (r *Room) pubIDOfLocked(id string) string {
+	if m := r.memberLocked(id); m != nil {
+		return m.PubID
+	}
+	return ""
+}
+
+// pubID génère l'identifiant public opaque d'un membre — jamais le jeton
+// de session (credential porteur) : il ne doit pas fuiter dans les vues.
+func pubID() string {
+	var b [8]byte
+	if _, err := crand.Read(b[:]); err != nil {
+		return fmt.Sprintf("m%d", time.Now().UnixNano())
+	}
+	return "m" + hex.EncodeToString(b[:])
 }
 
 func (r *Room) seatOfLocked(id string) int {
@@ -1047,7 +1104,8 @@ func (r *Room) viewForLocked(m *Member) *protocol.View {
 		Name:       r.Name,
 		State:      r.State,
 		Options:    r.Opts,
-		Host:       r.Host,
+		Host:       r.pubIDOfLocked(r.Host),
+		You:        m.PubID,
 		Spectators: len(r.spectators),
 		YourSeat:   -1,
 		Players:    []protocol.PlayerView{}, // jamais null en JSON
@@ -1080,7 +1138,7 @@ func (r *Room) viewForLocked(m *Member) *protocol.View {
 		if m.Admin && r.kicked[p.ID] {
 			continue
 		}
-		pv := protocol.PlayerView{ID: p.ID, Seat: -1, Name: p.Name, Bot: p.Bot, Connected: p.Connected}
+		pv := protocol.PlayerView{ID: p.PubID, MemberID: p.ID, Seat: -1, Name: p.Name, Bot: p.Bot, Connected: p.Connected}
 		if r.seats != nil {
 			seat := r.seatOfLocked(p.ID)
 			pv.Seat = seat
