@@ -8,9 +8,11 @@ package hub
 import (
 	"fmt"
 	"html/template"
+	"io"
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 )
 
 var joinCodeRe = regexp.MustCompile(`^[A-Z0-9]{1,10}$`)
@@ -56,23 +58,36 @@ func (h *Hub) joinPage(w http.ResponseWriter, r *http.Request) {
 	_, apkErr := os.Stat(apkPath())
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_ = joinTpl.Execute(w, map[string]any{
-		"Code":    code,
-		"Status":  status,
-		"HasApk":  apkErr == nil,
+		"Code":   code,
+		"Status": status,
+		"HasApk": apkErr == nil,
 	})
 }
 
 // apkServe : téléchargement de l'APK (pour les invités sans l'app).
 func (h *Hub) apkServe(w http.ResponseWriter, r *http.Request) {
 	p := apkPath()
-	if _, err := os.Stat(p); err != nil {
+	f, err := os.Open(p)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
 	w.Header().Set("Content-Disposition", `attachment; filename="doodo.apk"`)
-	http.ServeFile(w, r, p)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Accept-Ranges", "none")
+	w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+	// io.Copy au lieu de ServeFile : pas de gestion Range — une requête à
+	// ranges multiples sur 58 Mio serait une amplification (audit mineur).
+	_, _ = io.Copy(w, f)
 }
 
 var joinTpl = template.Must(template.New("join").Parse(`<!doctype html>

@@ -164,7 +164,13 @@ func (h *Hub) login(c *conn, s *session, m protocol.ClientMsg) {
 	} else {
 		a, err = h.store.AccountByPseudo(ident)
 	}
-	if err != nil || a == nil || !checkPass(a.PassHash, m.Pass) {
+	// Oracle temporel (audit) : comparer un hash factice quand le compte
+	// est inconnu — sinon le coût argon2 absent révèle « compte existe ? ».
+	hash := dummyPassHash
+	if err == nil && a != nil {
+		hash = a.PassHash
+	}
+	if err != nil || a == nil || !checkPass(hash, m.Pass) {
 		h.sendErr(c, "bad_credentials", "pseudo ou mot de passe incorrect")
 		return
 	}
@@ -247,6 +253,10 @@ const (
 	argonKeyLen  = 32
 	argonSaltLen = 16
 )
+
+// dummyPassHash : hash argon2id valide comparé quand le compte cherché
+// n'existe pas — uniformise le temps de login (audit : oracle d'énumération).
+var dummyPassHash = hashPass("!timing-oracle-dummy!")
 
 func hashPass(pass string) string {
 	salt := make([]byte, argonSaltLen)

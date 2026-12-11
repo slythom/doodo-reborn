@@ -248,24 +248,26 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		h.roomCall(c, s, func(r *room.Room) error { return r.SetOptions(s.token, m.Options) })
 	case "god_dice":
 		h.roomCall(c, s, func(r *room.Room) error { return r.GodDice(s.token, m.Dice) })
-	// Pouvoirs admin (§4.5) — chaque action est journalisée.
+	// Pouvoirs admin (§4.5) — chaque action est journalisée. refreshAdmin
+	// relit le flag en DB : une démotion par la CLI prend effet sans
+	// attendre la reconnexion (audit #14).
 	case "admin_dice":
-		if s.admin {
+		if h.refreshAdmin(s) {
 			slog.Info("admin", "action", "dice", "seat", m.Seat, "dice", m.Dice, "by", s.name)
 		}
 		h.roomCall(c, s, func(r *room.Room) error { return r.AdminDice(s.token, m.Seat, m.Dice) })
 	case "admin_kick":
-		if s.admin {
+		if h.refreshAdmin(s) {
 			slog.Info("admin", "action", "kick", "target", m.Target, "by", s.name)
 		}
 		h.roomCall(c, s, func(r *room.Room) error { return r.AdminKick(s.token, m.Target) })
 	case "admin_resolve":
-		if s.admin {
+		if h.refreshAdmin(s) {
 			slog.Info("admin", "action", "resolve", "by", s.name)
 		}
 		h.roomCall(c, s, func(r *room.Room) error { return r.AdminResolve(s.token) })
 	case "admin_end":
-		if s.admin {
+		if h.refreshAdmin(s) {
 			slog.Info("admin", "action", "end", "by", s.name)
 		}
 		h.mu.Lock()
@@ -498,6 +500,9 @@ func (h *Hub) createRoom(c *conn, s *session, m protocol.ClientMsg) {
 	if m.Options != nil {
 		opts = *m.Options
 		opts.Public = m.Public
+	}
+	if opts.Public {
+		opts.GodMode = false // le mode dieu exige une salle privée (§4.5)
 	}
 	code := h.newCode()
 	member := &room.Member{ID: s.token, Name: s.name, Admin: s.admin}
@@ -832,6 +837,35 @@ func (h *Hub) roomCall(c *conn, s *session, f func(*room.Room) error) {
 	if err := f(r); err != nil {
 		h.sendErr(c, "rejected", err.Error())
 	}
+}
+
+// refreshAdmin relit le flag admin du compte lié et le propage à la
+// session et au membre — retourne le flag frais (audit #14 : la démotion
+// n'attend plus une reconnexion).
+func (h *Hub) refreshAdmin(s *session) bool {
+	if h.store == nil {
+		h.mu.Lock()
+		adm := s.admin
+		h.mu.Unlock()
+		return adm
+	}
+	h.mu.Lock()
+	aid := s.accountID
+	h.mu.Unlock()
+	if aid == 0 {
+		return false
+	}
+	a, err := h.store.AccountByID(aid)
+	if err != nil || a == nil {
+		return false
+	}
+	h.mu.Lock()
+	s.admin = a.Admin
+	if s.member != nil {
+		s.member.Admin = a.Admin
+	}
+	h.mu.Unlock()
+	return a.Admin
 }
 
 // persistGame traduit l'EndRecord de la room en écriture SQLite — async :

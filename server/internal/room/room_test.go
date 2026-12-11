@@ -591,7 +591,9 @@ func TestGodDice(t *testing.T) {
 }
 
 // Mode dieu dormant : god_mode + public est stocké mais inerte tant que
-// la table est publique (§4.5) — il reprend au retour en privé.
+// la table est publique (§4.5). Public étant figé à la création (audit
+// #15), le dormant n'est atteignable qu'à la construction — testé ici en
+// créant directement une table publique avec god_mode.
 func TestGodModeDormantWhenPublic(t *testing.T) {
 	clk := &fakeClock{}
 	s := &sink{}
@@ -602,17 +604,20 @@ func TestGodModeDormantWhenPublic(t *testing.T) {
 		BotReplacement: true,
 		Spectators:     true,
 		GodMode:        true,
+		Public:         true,
 	}
 	r := New("TEST42", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewPCG(1, 1+1)), s.emit, clk.after)
 	r.Join(&Member{ID: "u2", Name: "bob"})
 
+	// Public est figé à la création (audit #15) : set_options ne le change
+	// pas — le flip public → privé → mode dieu est fermé.
 	o := r.Opts
-	o.Public = true
+	o.Public = false
 	if err := r.SetOptions("u1", &o); err != nil {
-		t.Fatalf("god_mode + public devrait être accepté: %v", err)
+		t.Fatalf("set_options : %v", err)
 	}
 	if !r.Opts.GodMode || !r.Opts.Public {
-		t.Fatal("le couple god_mode + public devrait être stocké")
+		t.Fatal("god_mode + public doivent rester stockés malgré set_options")
 	}
 	// Vue du créateur : dormant (god=false) mais la valeur stockée reste
 	// visible pour lui — le switch reste « on » verrouillé.

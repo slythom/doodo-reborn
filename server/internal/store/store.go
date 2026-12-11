@@ -9,7 +9,9 @@
 package store
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -17,6 +19,15 @@ import (
 
 	_ "modernc.org/sqlite"
 )
+
+// hashToken : ce qui est persisté à la place du jeton en clair — une
+// lecture de la base (backup, fuite du .db) ne donne pas les credentials
+// de session (audit #16). sha256 suffit : 128 bits d'entropie côté jeton,
+// inutile d'argon2 ici.
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
 
 var (
 	ErrPseudoTaken = errors.New("store: pseudo déjà réservé par un compte")
@@ -178,13 +189,45 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migration v4: %w", err)
 		}
 	}
+	return s.migrateTokenHashes()
+}
+
+// migrateTokenHashes hache les jetons historiques persistés en clair
+// (audit #16) : clair = 32 hex, hash sha256 = 64 hex — le critère
+// length(token) < 64 rend la migration idempotente.
+func (s *Store) migrateTokenHashes() error {
+	for _, table := range []string{"auth_tokens", "participations"} {
+		rows, err := s.db.Query(`SELECT DISTINCT token FROM ` + table + ` WHERE length(token) < 64`)
+		if err != nil {
+			return fmt.Errorf("migration token-hash (%s): %w", table, err)
+		}
+		var toks []string
+		for rows.Next() {
+			var t string
+			if err := rows.Scan(&t); err != nil {
+				rows.Close()
+				return err
+			}
+			toks = append(toks, t)
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		for _, t := range toks {
+			if _, err := s.db.Exec(`UPDATE `+table+` SET token = ? WHERE token = ?`, hashToken(t), t); err != nil {
+				return fmt.Errorf("migration token-hash (%s): %w", table, err)
+			}
+		}
+	}
 	return nil
 }
 
 // ---- Jetons ----
 
-// UpsertToken enregistre le jeton (hello) et rafraîchit son last_seen.
+// UpsertToken enregistre le jeton (hello) et rafraîchit son last_seen —
+// seul son hash sha256 est persisté (audit #16).
 func (s *Store) UpsertToken(token string) error {
+	token = hashToken(token)
 	now := time.Now().Unix()
 	_, err := s.db.Exec(
 		`INSERT INTO auth_tokens (token, account_id, created_at, last_seen)
@@ -198,13 +241,13 @@ func (s *Store) UpsertToken(token string) error {
 // sert à n'adopter dans hello que des jetons connus, jamais inventés.
 func (s *Store) TokenExists(token string) bool {
 	var n int
-	return s.db.QueryRow(`SELECT 1 FROM auth_tokens WHERE token = ?`, token).Scan(&n) == nil
+	return s.db.QueryRow(`SELECT 1 FROM auth_tokens WHERE token = ?`, hashToken(token)).Scan(&n) == nil
 }
 
 // TokenAccount retourne l'account_id lié au jeton (0 = invité).
 func (s *Store) TokenAccount(token string) (int64, error) {
 	var id sql.NullInt64
-	err := s.db.QueryRow(`SELECT account_id FROM auth_tokens WHERE token = ?`, token).Scan(&id)
+	err := s.db.QueryRow(`SELECT account_id FROM auth_tokens WHERE token = ?`, hashToken(token)).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
@@ -228,7 +271,7 @@ func (s *Store) LinkAccount(token string, accountID int64) error {
 	if accountID != 0 {
 		acc = accountID
 	}
-	_, err := s.db.Exec(`UPDATE auth_tokens SET account_id = ? WHERE token = ?`, acc, token)
+	_, err := s.db.Exec(`UPDATE auth_tokens SET account_id = ? WHERE token = ?`, acc, hashToken(token))
 	return err
 }
 
@@ -499,7 +542,7 @@ func (s *Store) RecordGame(g GameRecord) error {
 		if p.AccountID != 0 {
 			acc = p.AccountID
 		}
-		if _, err := stmt.Exec(gid, p.Token, acc, p.Pseudo, p.Placement, p.DiceLost, p.Calzas); err != nil {
+		if _, err := stmt.Exec(gid, hashToken(p.Token), acc, p.Pseudo, p.Placement, p.DiceLost, p.Calzas); err != nil {
 			return err
 		}
 	}
@@ -512,7 +555,7 @@ func (s *Store) RecordGame(g GameRecord) error {
 func (s *Store) ClaimParticipations(token string, accountID int64) error {
 	_, err := s.db.Exec(
 		`UPDATE participations SET account_id = ? WHERE token = ? AND account_id IS NULL`,
-		accountID, token)
+		accountID, hashToken(token))
 	return err
 }
 

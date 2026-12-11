@@ -101,7 +101,8 @@ func TestRecordGameAndRetroattribution(t *testing.T) {
 	_ = s.LinkAccount("guest", accID)
 	var tok string
 	var placement int
-	err := s.db.QueryRow(`SELECT token, placement FROM participations WHERE token = 'guest'`).Scan(&tok, &placement)
+	// Le token est persisté hashé (audit #16) — requête sur son sha256.
+	err := s.db.QueryRow(`SELECT token, placement FROM participations WHERE token = ?`, hashToken("guest")).Scan(&tok, &placement)
 	if err != nil || placement != 2 {
 		t.Fatalf("participation invité: %+v err=%v", placement, err)
 	}

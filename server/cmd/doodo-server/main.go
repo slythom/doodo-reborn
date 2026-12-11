@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"doodo/internal/hub"
 	"doodo/internal/store"
@@ -54,7 +55,17 @@ func main() {
 	}
 	h := hub.New(st)
 	slog.Info("doodo-server", "addr", addr)
-	if err := http.ListenAndServe(addr, h.Handler()); err != nil {
+	// Timeouts explicites (audit : ReadHeaderTimeout contre les connexions
+	// qui traînent des requêtes partielles). Pas de WriteTimeout global —
+	// les connexions WS sont longues par nature.
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           h.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+	if err := srv.ListenAndServe(); err != nil {
 		slog.Error("serveur arrêté", "err", err)
 		os.Exit(1)
 	}

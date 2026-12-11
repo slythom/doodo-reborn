@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
 	"path/filepath"
@@ -193,7 +195,10 @@ func TestGamePersisted(t *testing.T) {
 	deadline = time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		var n int
-		_ = st.DB().QueryRow(`SELECT COUNT(*) FROM participations WHERE token = ?`, token).Scan(&n)
+		// Le token est persisté hashé (audit #16) — requête sur son sha256.
+		sum := sha256.Sum256([]byte(token))
+		tokHash := hex.EncodeToString(sum[:])
+		_ = st.DB().QueryRow(`SELECT COUNT(*) FROM participations WHERE token = ?`, tokHash).Scan(&n)
 		if n == 1 {
 			return
 		}

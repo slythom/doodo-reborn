@@ -293,6 +293,10 @@ func (r *Room) SetOptions(byID string, opts *protocol.Options) error {
 	}
 	o := *opts
 	o.Scene = r.Opts.Scene
+	// La visibilité est figée à la création (audit #15) : sinon l'hôte
+	// pouvait publier puis repasser en privé pour activer le mode dieu
+	// sur une table listée publique.
+	o.Public = r.Opts.Public
 	if err := o.Validate(); err != nil {
 		return err
 	}
