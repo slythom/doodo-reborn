@@ -3,8 +3,11 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,9 +23,16 @@ type testClient struct {
 	ctx context.Context
 }
 
+// dialSeq : IP XFF unique par connexion de test (TEST-NET-2) — le pair
+// httptest est loopback donc XFF est honoré, et chaque test a ainsi son
+// propre budget de throttle auth au lieu de partager celui de 127.0.0.1.
+var dialSeq atomic.Int64
+
 func dial(t *testing.T, url string) *testClient {
 	t.Helper()
-	ws, _, err := websocket.Dial(context.Background(), url, nil)
+	hdr := http.Header{}
+	hdr.Set("X-Forwarded-For", fmt.Sprintf("198.51.100.%d", 1+dialSeq.Add(1)%250))
+	ws, _, err := websocket.Dial(context.Background(), url, &websocket.DialOptions{HTTPHeader: hdr})
 	if err != nil {
 		t.Fatal(err)
 	}

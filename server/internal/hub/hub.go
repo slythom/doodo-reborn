@@ -906,19 +906,25 @@ func (h *Hub) persistGame(rec room.EndRecord) {
 // ---- Utilitaires ----
 
 // clientIP : l'IP réelle du client pour le throttle auth (audit #6).
-// En prod le serveur écoute en loopback derrière Caddy qui pose
-// X-Forwarded-For — fiable : le port interne n'est pas joignable de
-// l'extérieur, l'en-tête ne peut pas être spoofé.
+// X-Forwarded-For n'est honoré que si le pair direct est loopback (le
+// reverse proxy local) : sinon un client qui joint le port directement
+// pourrait forger l'en-tête à volonté. Et même derrière Caddy, c'est le
+// DERNIER saut qui compte — le proxy ajoute l'IP du client à droite
+// (httputil.ReverseProxy), tout ce qui précède est fourni par le client
+// et forgeable (audit 2026-12-11 bis #1 : leftmost = bypass du throttle).
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if i := strings.IndexByte(xff, ','); i >= 0 {
-			xff = xff[:i]
-		}
-		return strings.TrimSpace(xff)
-	}
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if host != "127.0.0.1" && host != "::1" {
+		return host
+	}
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		if ip := strings.TrimSpace(parts[len(parts)-1]); ip != "" {
+			return ip
+		}
 	}
 	return host
 }

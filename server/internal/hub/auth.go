@@ -55,15 +55,31 @@ func (a *authAttempts) allow() bool {
 var attempts sync.Map // ip -> *authAttempts — clé IP : une session est
 // recréée à chaque connexion, la clôner contournait le throttle (audit #6).
 
+var sweepOnce sync.Once
+
 func throttle(ip string) bool {
+	sweepOnce.Do(func() { go sweepAttempts() })
 	v, _ := attempts.LoadOrStore(ip, &authAttempts{})
-	a := v.(*authAttempts)
-	// GC opportuniste : une entrée inactive > 2 min est libérée — la map
-	// reste bornée aux IPs récemment actives.
-	if a.idle() {
-		attempts.CompareAndDelete(ip, a)
+	// Pas de GC opportuniste ici : idle() est vrai pour une entrée neuve
+	// (times vide) — la supprimer avant allow() faisait perdre l'état à
+	// CHAQUE appel et le throttle ne bloquait rien du tout. La purge est
+	// assurée par sweepAttempts.
+	return v.(*authAttempts).allow()
+}
+
+// sweepAttempts purge les entrées inactives : sans balayage, des clés à
+// usage unique (botnet, XFF forgé) s'accumuleraient indéfiniment
+// (audit 2026-12-11 bis #1).
+func sweepAttempts() {
+	for {
+		time.Sleep(2 * time.Minute)
+		attempts.Range(func(k, v any) bool {
+			if v.(*authAttempts).idle() {
+				attempts.CompareAndDelete(k, v)
+			}
+			return true
+		})
 	}
-	return a.allow()
 }
 
 func (a *authAttempts) idle() bool {
