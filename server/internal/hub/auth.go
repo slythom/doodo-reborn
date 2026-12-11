@@ -52,11 +52,27 @@ func (a *authAttempts) allow() bool {
 	return true
 }
 
-var attempts sync.Map // *session -> *authAttempts
+var attempts sync.Map // ip -> *authAttempts — clé IP : une session est
+// recréée à chaque connexion, la clôner contournait le throttle (audit #6).
 
-func throttle(s *session) bool {
-	v, _ := attempts.LoadOrStore(s, &authAttempts{})
-	return v.(*authAttempts).allow()
+func throttle(ip string) bool {
+	v, _ := attempts.LoadOrStore(ip, &authAttempts{})
+	a := v.(*authAttempts)
+	// GC opportuniste : une entrée inactive > 2 min est libérée — la map
+	// reste bornée aux IPs récemment actives.
+	if a.idle() {
+		attempts.CompareAndDelete(ip, a)
+	}
+	return a.allow()
+}
+
+func (a *authAttempts) idle() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if len(a.times) == 0 {
+		return true
+	}
+	return time.Since(a.times[len(a.times)-1]) > 2*time.Minute
 }
 
 // ---- dispatch ----
@@ -69,11 +85,14 @@ func (h *Hub) register(c *conn, s *session, m protocol.ClientMsg) {
 		h.sendErr(c, "no_store", "comptes indisponibles sur ce serveur")
 		return
 	}
-	if s.accountID != 0 {
+	h.mu.Lock()
+	linked := s.accountID != 0
+	h.mu.Unlock()
+	if linked {
 		h.sendErr(c, "already_account", "session déjà liée à un compte")
 		return
 	}
-	if !throttle(s) {
+	if !throttle(c.ip) {
 		h.sendErr(c, "throttled", "trop de tentatives — réessaie dans une minute")
 		return
 	}
@@ -128,7 +147,7 @@ func (h *Hub) login(c *conn, s *session, m protocol.ClientMsg) {
 		h.sendErr(c, "no_store", "comptes indisponibles sur ce serveur")
 		return
 	}
-	if !throttle(s) {
+	if !throttle(c.ip) {
 		h.sendErr(c, "throttled", "trop de tentatives — réessaie dans une minute")
 		return
 	}

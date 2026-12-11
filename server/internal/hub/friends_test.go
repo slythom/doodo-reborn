@@ -1,6 +1,10 @@
 package hub
 
 import (
+	"bytes"
+	"image"
+	"image/png"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -87,7 +91,6 @@ func TestFriendsFlow(t *testing.T) {
 	}
 }
 
-
 // Le room_state expose l'identité compte des joueurs humains
 // (account/avatar/games/wins) pour l'affichage avatar+badge en jeu.
 func TestPlayerViewAccountMeta(t *testing.T) {
@@ -99,7 +102,7 @@ func TestPlayerViewAccountMeta(t *testing.T) {
 
 	alice := dial(t, wsURL)
 	defer alice.ws.Close(websocket.StatusNormalClosure, "")
-	hello(t, alice, "alice")
+	tokA := hello(t, alice, "alice")
 	alice.send(t, map[string]any{"type": "register", "name": "alice", "email": "a@x.fr", "pass": "motdepasse42"})
 	acc := decode[protocol.AccountInfo](t, alice.recv(t, "account", 5*time.Second))
 
@@ -112,10 +115,17 @@ func TestPlayerViewAccountMeta(t *testing.T) {
 		t.Fatal("avatar ne devrait pas être présent sans upload")
 	}
 
-	// Upload d'un avatar → le flag remonte dans la vue suivante.
-	if err := st.SetAvatar(acc.ID, []byte("fakepng")); err != nil {
-		t.Fatal(err)
+	// Upload d'un avatar via l'endpoint réel → le flag remonte dans la vue
+	// suivante (l'upload invalide le cache méta de la session).
+	var pngBuf bytes.Buffer
+	_ = png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 4, 4)))
+	req, _ := http.NewRequest("POST", srv.URL+"/avatar", &pngBuf)
+	req.Header.Set("Authorization", "Bearer "+tokA)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil || resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("upload avatar: err=%v status=%v", err, resp.StatusCode)
 	}
+	resp.Body.Close()
 	bob := dial(t, wsURL)
 	defer bob.ws.Close(websocket.StatusNormalClosure, "")
 	hello(t, bob, "bob")

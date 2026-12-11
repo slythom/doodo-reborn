@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"regexp"
 	"runtime/debug"
@@ -39,6 +40,8 @@ const (
 
 	matchmakeSize    = 6                // cible joueurs
 	matchmakeTimeout = 60 * time.Second // remplissage bots auto (§3.3)
+	sessionIdleTTL   = 30 * time.Minute // GC janitor : sans conn ni salle
+	metaTTL          = 30 * time.Second // fraîcheur du badge compte en jeu
 )
 
 // session identifie un client authentifié par son jeton invité.
@@ -47,8 +50,14 @@ type session struct {
 	name      string
 	room      *room.Room
 	member    *room.Member
-	accountID int64 // 0 = invité (§2.1) — compte lié au jeton sinon
-	admin     bool  // compte admin (§4.5) — copié sur Member.Admin
+	accountID int64     // 0 = invité (§2.1) — compte lié au jeton sinon
+	admin     bool      // compte admin (§4.5) — copié sur Member.Admin
+	atime     time.Time // dernier signal de vie — GC des sessions orphelines
+	// Cache du badge de statut (§2.3) : évite un MiniStats SQLite par
+	// joueur et par broadcast dans emit (audit #5).
+	metaGames, metaWins int
+	metaAvatar          bool
+	metaAt              time.Time
 }
 
 // conn est une connexion WS active, adressable par le token de sa session.
@@ -56,6 +65,7 @@ type conn struct {
 	ws   *websocket.Conn
 	send chan []byte
 	done chan struct{}
+	ip   string // IP cliente (X-Forwarded-For via Caddy, sinon RemoteAddr)
 }
 
 type Hub struct {
@@ -69,11 +79,31 @@ type Hub struct {
 }
 
 func New(s *store.Store) *Hub {
-	return &Hub{
+	h := &Hub{
 		rooms:    map[string]*room.Room{},
 		sessions: map[string]*session{},
 		conns:    map[string]*conn{},
 		store:    s,
+	}
+	go h.janitor()
+	return h
+}
+
+// janitor balaie périodiquement les sessions orphelines : ni connexion
+// vivante ni salle — la map grossirait sinon à chaque hello (audit #12).
+// Le jeton reste en auth_tokens : un client qui revient est ré-adopté.
+func (h *Hub) janitor() {
+	ticker := time.NewTicker(10 * time.Minute)
+	defer ticker.Stop()
+	for range ticker.C {
+		cut := time.Now().Add(-sessionIdleTTL)
+		h.mu.Lock()
+		for tok, s := range h.sessions {
+			if h.conns[tok] == nil && s.room == nil && s.atime.Before(cut) {
+				delete(h.sessions, tok)
+			}
+		}
+		h.mu.Unlock()
 	}
 }
 
@@ -104,7 +134,7 @@ func (h *Hub) serveWS(w http.ResponseWriter, r *http.Request) {
 		slog.Warn("ws accept", "err", err)
 		return
 	}
-	c := &conn{ws: ws, send: make(chan []byte, sendBuffer), done: make(chan struct{})}
+	c := &conn{ws: ws, send: make(chan []byte, sendBuffer), done: make(chan struct{}), ip: clientIP(r)}
 	go h.writePump(c)
 	go h.pingPump(c)
 	h.readPump(r.Context(), c)
@@ -191,6 +221,9 @@ func (h *Hub) readPump(ctx context.Context, c *conn) {
 // ---- Dispatch ----
 
 func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
+	h.mu.Lock()
+	s.atime = time.Now()
+	h.mu.Unlock()
 	switch m.Type {
 	case "create":
 		h.createRoom(c, s, m)
@@ -403,6 +436,7 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 	s.name = name
 	s.accountID = accountID
 	s.admin = admin
+	s.atime = time.Now()
 	if s.member != nil {
 		s.member.Name = name
 		s.member.Admin = admin
@@ -416,20 +450,26 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 		_ = zombie.ws.Close(websocket.StatusPolicyViolation, "session reprise")
 	}
 	// Reconnexion : si le membre existe encore dans une room, on le réintègre.
-	if s.room != nil && s.member != nil {
-		s.room.Reconnected(s.member)
+	h.mu.Lock()
+	rm, mm := s.room, s.member
+	h.mu.Unlock()
+	if rm != nil && mm != nil {
+		rm.Reconnected(mm)
 	}
 	h.deliver(c, protocol.Envelope{Type: "welcome", Data: h.welcomeFor(s)})
-	slog.Info("hello", "name", name, "rejoin", s.room != nil)
+	slog.Info("hello", "name", name, "rejoin", rm != nil)
 	return s
 }
 
 // welcomeFor construit le Welcome de la session — avec l'AccountInfo
 // quand le jeton est lié à un compte (§2.2).
 func (h *Hub) welcomeFor(s *session) protocol.Welcome {
+	h.mu.Lock()
+	aid := s.accountID
+	h.mu.Unlock()
 	w := protocol.Welcome{Token: s.token, Name: s.name, Proto: protocol.ProtoVersion}
-	if s.accountID != 0 && h.store != nil {
-		if a, err := h.store.AccountByID(s.accountID); err == nil {
+	if aid != 0 && h.store != nil {
+		if a, err := h.store.AccountByID(aid); err == nil {
 			w.Account = &protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, Admin: a.Admin}
 		}
 	}
@@ -537,6 +577,7 @@ func (h *Hub) onClose(c *conn, s *session) {
 }
 
 func (h *Hub) destroyRoom(r *room.Room) {
+	r.Close() // fige timers/bots — sinon la salle fantôme continue d'émettre
 	h.mu.Lock()
 	for code, rr := range h.rooms {
 		if rr == r {
@@ -582,14 +623,16 @@ func (h *Hub) listRooms(c *conn) {
 // ---- Matchmaking (§3.3) ----
 
 func (h *Hub) quickMatch(c *conn, s *session) {
+	var queued []queuedPlayer
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if s.room != nil {
+		h.mu.Unlock()
 		h.sendErr(c, "already_in_room", "déjà dans une salle")
 		return
 	}
 	for _, q := range h.queue {
 		if q == s {
+			h.mu.Unlock()
 			return // déjà en file
 		}
 	}
@@ -598,24 +641,51 @@ func (h *Hub) quickMatch(c *conn, s *session) {
 		h.queueTmr = time.AfterFunc(matchmakeTimeout, h.matchmakeTimeout)
 	}
 	if len(h.queue) >= matchmakeSize {
-		h.matchmakeLocked()
+		queued = h.drainQueueLocked()
 	}
+	h.mu.Unlock()
+	h.matchmake(queued)
 }
 
 // matchmakeTimeout : 60 s sans 6 joueurs → remplissage automatique par bots.
 func (h *Hub) matchmakeTimeout() {
 	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.matchmakeLocked()
+	queued := h.drainQueueLocked()
+	h.mu.Unlock()
+	h.matchmake(queued)
 }
 
-func (h *Hub) matchmakeLocked() {
-	if len(h.queue) == 0 {
-		return
-	}
+// queuedPlayer : snapshot d'une session en file — les champs session sont
+// copiés sous verrou car name/admin peuvent changer (hello/login).
+type queuedPlayer struct {
+	sess  *session
+	token string
+	name  string
+	admin bool
+}
+
+// drainQueueLocked vide la file et stoppe son timer — appelée sous h.mu.
+// La construction de la salle se fait ensuite SANS le verrou : room.New
+// émet des vues qui reprennent h.mu via emit — tenir le verrou ici était
+// un deadlock garanti (audit #4).
+func (h *Hub) drainQueueLocked() []queuedPlayer {
 	if h.queueTmr != nil {
 		h.queueTmr.Stop()
 		h.queueTmr = nil
+	}
+	queued := make([]queuedPlayer, 0, len(h.queue))
+	for _, s := range h.queue {
+		queued = append(queued, queuedPlayer{sess: s, token: s.token, name: s.name, admin: s.admin})
+	}
+	h.queue = h.queue[:0]
+	return queued
+}
+
+// matchmake construit la salle sans tenir h.mu — émissions, joins et
+// lancement reprennent le verrou ponctuellement via emit/joinSession.
+func (h *Hub) matchmake(queued []queuedPlayer) {
+	if len(queued) == 0 {
+		return
 	}
 	opts := protocol.Options{ // options standard (§3.3)
 		Game:           game.DefaultOptions(),
@@ -625,18 +695,27 @@ func (h *Hub) matchmakeLocked() {
 		Spectators:     true,
 		Public:         true,
 	}
-	first := h.queue[0]
+	first := queued[0]
 	member := &room.Member{ID: first.token, Name: first.name, Admin: first.admin}
 	r := room.New(h.newCode(), member, opts, nil, h.emit,
 		func(d time.Duration, f func()) interface{ Stop() bool } { return time.AfterFunc(d, f) })
 	r.OnEnd = h.persistGame
+	h.mu.Lock()
 	h.rooms[r.Code] = r
-	h.joinSession(first, r, member)
+	h.mu.Unlock()
+	h.joinSession(first.sess, r, member)
 
-	for _, s := range h.queue[1:] {
-		m := &room.Member{ID: s.token, Name: s.name, Admin: s.admin}
+	for _, q := range queued[1:] {
+		// Un joueur de la file a pu rejoindre une salle entre-temps.
+		h.mu.Lock()
+		busy := q.sess.room != nil
+		h.mu.Unlock()
+		if busy {
+			continue
+		}
+		m := &room.Member{ID: q.token, Name: q.name, Admin: q.admin}
 		if err := r.Join(m); err == nil {
-			h.joinSession(s, r, m)
+			h.joinSession(q.sess, r, m)
 		}
 	}
 	// Remplissage bots jusqu'à 6.
@@ -645,7 +724,6 @@ func (h *Hub) matchmakeLocked() {
 			break
 		}
 	}
-	h.queue = h.queue[:0]
 	_ = r.Launch(first.token)
 	slog.Info("matchmaking : partie lancée", "code", r.Code)
 }
@@ -653,18 +731,64 @@ func (h *Hub) matchmakeLocked() {
 // ---- Émission ----
 
 // emit est injectée dans chaque room : to = member IDs, vide = broadcast
-// à tous les membres de la room.
+// à tous les membres de la room. Deux phases pour ne jamais faire de
+// requête SQLite ni de marshal sous h.mu (audit #5 : un MiniStats lent
+// sous le verrou gelait tous les broadcasts — sérialisation DoS).
 func (h *Hub) emit(to []string, env protocol.Envelope) {
+	// Phase sous verrou : sessions → comptes, conns cibles — que du lookup.
+	var stale []*session
 	h.mu.Lock()
-	// Enrichissement compte (§2.3 : avatar + badge en jeu) — fait ici car
-	// viewForLocked ne connaît pas les sessions. Chaque envoi porte un
-	// View propre au destinataire : la mutation est sans risque.
 	if h.store != nil && env.Type == "room_state" {
 		if v, ok := env.Data.(*protocol.View); ok {
 			for i := range v.Players {
 				p := &v.Players[i]
-				if !p.Bot {
-					p.Account, p.Avatar, p.Games, p.Wins = h.playerMetaLocked(p.MemberID)
+				if p.Bot {
+					continue
+				}
+				s := h.sessions[p.MemberID]
+				if s == nil || s.accountID == 0 {
+					continue
+				}
+				p.Account = s.accountID
+				if time.Since(s.metaAt) < metaTTL {
+					p.Avatar, p.Games, p.Wins = s.metaAvatar, s.metaGames, s.metaWins
+				} else {
+					stale = append(stale, s)
+				}
+			}
+		}
+	}
+	targets := make([]*conn, 0, len(to))
+	for _, id := range to {
+		if c := h.conns[id]; c != nil {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.Unlock()
+
+	// Phase hors verrous hub : stats des comptes au cache périmé — mis à
+	// jour dans la session puis recopiés dans la vue (mutation sûre : la
+	// vue est propre au destinataire).
+	if v, ok := env.Data.(*protocol.View); ok && len(stale) > 0 {
+		done := map[int64]bool{}
+		for _, s := range stale {
+			h.mu.Lock()
+			aid := s.accountID
+			h.mu.Unlock()
+			if aid == 0 || done[aid] {
+				continue
+			}
+			done[aid] = true
+			g, w, av, err := h.store.MiniStats(aid)
+			if err != nil {
+				continue
+			}
+			h.mu.Lock()
+			s.metaGames, s.metaWins, s.metaAvatar, s.metaAt = g, w, av, time.Now()
+			h.mu.Unlock()
+			for i := range v.Players {
+				if v.Players[i].Account == aid {
+					v.Players[i].Avatar, v.Players[i].Games, v.Players[i].Wins = av, g, w
 				}
 			}
 		}
@@ -672,32 +796,14 @@ func (h *Hub) emit(to []string, env protocol.Envelope) {
 	buf, err := json.Marshal(env)
 	if err != nil {
 		slog.Error("marshal", "err", err)
-		h.mu.Unlock()
 		return
 	}
-	defer h.mu.Unlock()
-	for _, id := range to {
-		if c := h.conns[id]; c != nil {
-			select {
-			case c.send <- buf:
-			default: // client lent : on drop (le snapshot suivant rattrapera)
-			}
+	for _, c := range targets {
+		select {
+		case c.send <- buf:
+		default: // client lent : on drop (le snapshot suivant rattrapera)
 		}
 	}
-}
-
-// playerMetaLocked : identité compte d'un membre pour la vue
-// (avatar + badge de statut en jeu). Appelée sous h.mu depuis emit.
-func (h *Hub) playerMetaLocked(memberID string) (accountID int64, avatar bool, games, wins int) {
-	s := h.sessions[memberID]
-	if s == nil || s.accountID == 0 {
-		return 0, false, 0, 0
-	}
-	g, w, av, err := h.store.MiniStats(s.accountID)
-	if err != nil {
-		return 0, false, 0, 0
-	}
-	return s.accountID, av, g, w
 }
 
 func (h *Hub) deliver(c *conn, env protocol.Envelope) {
@@ -751,10 +857,37 @@ func (h *Hub) persistGame(rec room.EndRecord) {
 		if err := h.store.RecordGame(g); err != nil {
 			slog.Error("persistGame", "err", err)
 		}
+		// Invalide le cache de badge des participants — la prochaine vue
+		// reflétera immédiatement les nouvelles stats.
+		h.mu.Lock()
+		for _, p := range rec.Players {
+			if s := h.sessions[p.Token]; s != nil {
+				s.metaAt = time.Time{}
+			}
+		}
+		h.mu.Unlock()
 	}()
 }
 
 // ---- Utilitaires ----
+
+// clientIP : l'IP réelle du client pour le throttle auth (audit #6).
+// En prod le serveur écoute en loopback derrière Caddy qui pose
+// X-Forwarded-For — fiable : le port interne n'est pas joignable de
+// l'extérieur, l'en-tête ne peut pas être spoofé.
+func clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		if i := strings.IndexByte(xff, ','); i >= 0 {
+			xff = xff[:i]
+		}
+		return strings.TrimSpace(xff)
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
 
 // suggestName propose un pseudo de rechange (§2.1) : base + 2 chiffres.
 func suggestName(base string) string {

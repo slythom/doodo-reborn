@@ -1,7 +1,7 @@
 package room
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"sync"
 	"testing"
 	"time"
@@ -102,7 +102,7 @@ func newRoom(t *testing.T) (*Room, *fakeClock, *sink) {
 		BotReplacement: true,
 		Spectators:     true,
 	}
-	r := New("TEST42", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewSource(1)), s.emit, clk.after)
+	r := New("TEST42", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewPCG(1, 1+1)), s.emit, clk.after)
 	return r, clk, s
 }
 
@@ -507,7 +507,7 @@ func TestGodDice(t *testing.T) {
 		Spectators:     true,
 		GodMode:        true,
 	}
-	r := New("TEST42", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewSource(1)), s.emit, clk.after)
+	r := New("TEST42", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewPCG(1, 1+1)), s.emit, clk.after)
 	r.Join(&Member{ID: "u2", Name: "bob"})
 	r.Launch("u1")
 
@@ -603,7 +603,7 @@ func TestGodModeDormantWhenPublic(t *testing.T) {
 		Spectators:     true,
 		GodMode:        true,
 	}
-	r := New("TEST42", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewSource(1)), s.emit, clk.after)
+	r := New("TEST42", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewPCG(1, 1+1)), s.emit, clk.after)
 	r.Join(&Member{ID: "u2", Name: "bob"})
 
 	o := r.Opts
@@ -750,7 +750,7 @@ func TestDePublicView(t *testing.T) {
 			Rules: []string{"de_public"}},
 		MaxPlayers: 6, TimerSeconds: 30, BotReplacement: true, Spectators: true,
 	}
-	r := New("TEST43", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewSource(1)), s.emit, clk.after)
+	r := New("TEST43", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewPCG(1, 1+1)), s.emit, clk.after)
 	r.Join(&Member{ID: "u2", Name: "bob"})
 	r.Launch("u1")
 	v := r.viewForLocked(r.memberLocked("u1"))
@@ -781,7 +781,7 @@ func TestCalzoneStealThroughRoom(t *testing.T) {
 			Rules: []string{"calzone"}},
 		MaxPlayers: 6, TimerSeconds: 30, BotReplacement: true, Spectators: true,
 	}
-	r := New("TEST44", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewSource(1)), s.emit, clk.after)
+	r := New("TEST44", &Member{ID: "u1", Name: "alice"}, opts, rand.New(rand.NewPCG(1, 1+1)), s.emit, clk.after)
 	r.Join(&Member{ID: "u2", Name: "bob"})
 	r.Join(&Member{ID: "u3", Name: "carol"})
 	r.Launch("u1")
@@ -935,13 +935,15 @@ func TestAdminDice(t *testing.T) {
 	if err := r.Launch("u1"); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.AdminDice("u2", 0, []int{6, 6, 6}); err != nil {
+	// Cible : le siège de u1 — AdminDice refuse le siège de l'admin lui-même.
+	target := r.seatOfLocked("u1")
+	if err := r.AdminDice("u2", target, []int{6, 6, 6}); err != nil {
 		t.Fatal(err)
 	}
 	v := r.viewForLocked(r.memberLocked("u1"))
 	var got []int
 	for _, p := range v.Players {
-		if p.Seat == 0 {
+		if p.Seat == target {
 			got = p.Dice
 		}
 	}
@@ -956,7 +958,7 @@ func TestAdminDice(t *testing.T) {
 	if err := r.Act(bidder, game.Action{Type: game.ActionBid, Bid: game.Bid{Quantity: 1, Value: 5}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.AdminDice("u2", 0, []int{2, 2, 2}); err != nil {
+	if err := r.AdminDice("u2", target, []int{2, 2, 2}); err != nil {
 		t.Fatalf("admin_dice post-enchère devrait passer, got %v", err)
 	}
 	// Non-admin refusé.

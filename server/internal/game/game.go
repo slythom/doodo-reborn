@@ -5,7 +5,7 @@ package game
 import (
 	"errors"
 	"fmt"
-	"math/rand"
+	"math/rand/v2"
 	"time"
 
 	"doodo/internal/rules"
@@ -133,7 +133,7 @@ type Game struct {
 	Current  Bid
 	HasBid   bool
 	Bids     map[int]bool // sièges ayant enchéri dans la manche (#62 : borne god_dice)
-	Palifico bool // la manche courante est une palifico
+	Palifico bool         // la manche courante est une palifico
 	Over     bool
 	Winner   int // -1 tant que la partie n'est pas finie
 
@@ -159,7 +159,7 @@ func New(opts Options, ids []string, rng *rand.Rand) (*Game, error) {
 		return nil, fmt.Errorf("game: %d joueurs hors de [2,6]", len(ids))
 	}
 	if rng == nil {
-		rng = rand.New(rand.NewSource(time.Now().UnixNano()))
+		rng = rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b9))
 	}
 	set, err := rules.Resolve(opts.Rules)
 	if err != nil {
@@ -179,14 +179,14 @@ func New(opts Options, ids []string, rng *rand.Rand) (*Game, error) {
 		Bids:            map[int]bool{},
 		palificoTrigger: map[int]bool{},
 		palificoUsed:    map[int]bool{},
-		roll:            func() int { return 1 + rng.Intn(6) },
+		roll:            func() int { return 1 + rng.IntN(6) },
 		rules:           set,
 		PendingSteal:    -1,
 	}
 	for _, id := range ids {
 		g.Players = append(g.Players, &Player{ID: id, DiceCount: opts.DicePerPlayer, Alive: true})
 	}
-	g.startRound(rng.Intn(len(ids)))
+	g.startRound(rng.IntN(len(ids)))
 	return g, nil
 }
 

@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/image/draw"
 
@@ -81,6 +82,12 @@ func (h *Hub) avatarUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "enregistrement impossible", http.StatusInternalServerError)
 		return
 	}
+	// Invalide le cache de badge : la prochaine vue porte le nouvel avatar.
+	h.mu.Lock()
+	if s := h.sessions[tok]; s != nil {
+		s.metaAt = time.Time{}
+	}
+	h.mu.Unlock()
 	slog.Info("avatar", "account", aid, "bytes", buf.Len())
 	w.WriteHeader(http.StatusNoContent)
 }

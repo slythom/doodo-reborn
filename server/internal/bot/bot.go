@@ -5,7 +5,8 @@ package bot
 
 import (
 	"math"
-	"math/rand"
+	"math/rand/v2"
+	"time"
 
 	"doodo/internal/game"
 )
@@ -18,7 +19,7 @@ type Normal struct {
 
 func NewNormal(rng *rand.Rand) *Normal {
 	if rng == nil {
-		rng = rand.New(rand.NewSource(rand.Int63()))
+		rng = rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), 0x9e3779b9))
 	}
 	return &Normal{rng: rng}
 }

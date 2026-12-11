@@ -5,7 +5,7 @@ package game
 // prouvent que chaque point d'extension est réellement traversé.
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"testing"
 
 	"doodo/internal/rules"
@@ -55,7 +55,7 @@ func init() {
 func newRulesGame(t *testing.T, ids ...string) *Game {
 	t.Helper()
 	opts := Options{DicePerPlayer: 3, PacoJoker: true, CalzaEnabled: true, PalificoEnabled: true, Rules: ids}
-	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewSource(1)))
+	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewPCG(1, 1+1)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,18 +67,18 @@ func TestRulesValidateUnknown(t *testing.T) {
 	if err := opts.Validate(); err == nil {
 		t.Fatal("un id de règle inconnu devrait être refusé à la validation")
 	}
-	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewSource(1))); err == nil {
+	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewPCG(1, 1+1))); err == nil {
 		t.Fatal("un id de règle inconnu devrait être refusé à la création")
 	}
 }
 
 func TestRulesOptionConflict(t *testing.T) {
 	opts := Options{DicePerPlayer: 3, PacoJoker: true, Rules: []string{"test_conflict"}}
-	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewSource(1))); err == nil {
+	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewPCG(1, 1+1))); err == nil {
 		t.Fatal("conflit règle/option non détecté")
 	}
 	opts.PacoJoker = false
-	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewSource(1))); err != nil {
+	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewPCG(1, 1+1))); err != nil {
 		t.Fatalf("option désactivée, pas de conflit attendu : %v", err)
 	}
 }

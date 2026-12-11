@@ -2,15 +2,15 @@ package hub
 
 import (
 	"io"
-	"math/rand"
+	"math/rand/v2"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"doodo/internal/game"
 	"doodo/internal/protocol"
 	"doodo/internal/room"
-	"doodo/internal/game"
 )
 
 func TestJoinPage(t *testing.T) {
@@ -20,7 +20,7 @@ func TestJoinPage(t *testing.T) {
 			Game:       game.Options{DicePerPlayer: 5, PacoJoker: true},
 			MaxPlayers: 6,
 		},
-		rand.New(rand.NewSource(1)), func(_ []string, _ protocol.Envelope) {},
+		rand.New(rand.NewPCG(1, 1+1)), func(_ []string, _ protocol.Envelope) {},
 		func(d time.Duration, f func()) interface{ Stop() bool } {
 			return time.AfterFunc(d, f)
 		})

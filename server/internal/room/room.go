@@ -13,7 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"math/rand"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -86,6 +86,7 @@ type Room struct {
 	timer      interface{ Stop() bool }
 	timerGen   int
 	abandonTmr interface{ Stop() bool }
+	closed     bool // Close() appelée — timers stoppés, émissions ignorées
 	botSeq     int
 	// Échéance du timer de tour armé (humain uniquement) — exposée en
 	// durée résiduelle dans la vue pour la jauge client (#22).
@@ -127,7 +128,12 @@ func New(code string, creator *Member, opts protocol.Options, rng *rand.Rand, em
 	}
 	opts.Scene = protocol.NormalizeScene(opts.Scene)
 	if rng == nil {
-		rng = rand.New(rand.NewSource(rand.Int63()))
+		// ChaCha8 seedé par crypto/rand : les dés ne doivent pas être
+		// prédictibles (audit #9 — un PRNG classique est inversible par
+		// observation des tirages).
+		var seed [32]byte
+		_, _ = crand.Read(seed[:])
+		rng = rand.New(rand.NewChaCha8(seed))
 	}
 	creator.Connected = true
 	if creator.PubID == "" {
@@ -963,9 +969,9 @@ func (r *Room) armTurnLocked(extra time.Duration) {
 		// bot qui « réfléchit » avant un dudo/calza est plus crédible. Pas
 		// de dérive possible : tout Apply ré-arme et invalide gen.
 		act := r.botAI.Decide(r.game, seat)
-		delay := time.Duration(800+r.rng.Intn(2200)) * time.Millisecond // 0,8-3 s (§5)
+		delay := time.Duration(800+r.rng.IntN(2200)) * time.Millisecond // 0,8-3 s (§5)
 		if act.Type != game.ActionBid {
-			delay += time.Duration(800+r.rng.Intn(1400)) * time.Millisecond // hésitation
+			delay += time.Duration(800+r.rng.IntN(1400)) * time.Millisecond // hésitation
 		}
 		r.timer = r.newTimer(delay, func() { r.botAct(gen, seat, act) })
 		return
@@ -1002,7 +1008,7 @@ func (r *Room) armStealLocked(extra time.Duration) {
 		return
 	}
 	if m.Bot || m.ReplacedByBot {
-		delay := time.Duration(600+r.rng.Intn(900)) * time.Millisecond // choix de victime variable (#32)
+		delay := time.Duration(600+r.rng.IntN(900)) * time.Millisecond // choix de victime variable (#32)
 		r.timer = r.newTimer(delay, func() { r.stealTimeout(gen, seat) })
 		return
 	}
@@ -1060,7 +1066,7 @@ func (r *Room) timeout(gen, seat int) {
 // ---- Diffusion ----
 
 func (r *Room) emitLocked(to []string, env protocol.Envelope) {
-	if r.emit == nil {
+	if r.emit == nil || r.closed {
 		return
 	}
 	if to == nil { // broadcast : tous les membres connectés (joueurs + spectateurs)
@@ -1076,6 +1082,21 @@ func (r *Room) emitLocked(to []string, env protocol.Envelope) {
 		}
 	}
 	r.emit(to, env)
+}
+
+// Close fige la room quand elle sort de la map du hub : timers stoppés,
+// timerGen bumpé (les callbacks en vol deviennent des no-ops) et toute
+// émission future ignorée — sinon bots et timers de grâce continuaient de
+// simuler des salles fantômes hors registre (audit #13).
+func (r *Room) Close() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closed = true
+	r.stopTimerLocked()
+	if r.abandonTmr != nil {
+		r.abandonTmr.Stop()
+		r.abandonTmr = nil
+	}
 }
 
 // broadcastLocked envoie un snapshot personnalisé à chaque membre connecté.

@@ -1,7 +1,7 @@
 package bot
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"testing"
 
 	"doodo/internal/game"
@@ -15,7 +15,7 @@ func newGame(t *testing.T, dice [][]int, cur game.Bid) *game.Game {
 	}
 	g, err := game.New(game.Options{DicePerPlayer: 5, PacoJoker: true,
 		CalzaEnabled: true, PalificoEnabled: true},
-		ids, rand.New(rand.NewSource(1)))
+		ids, rand.New(rand.NewPCG(1, 1+1)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +30,7 @@ func newGame(t *testing.T, dice [][]int, cur game.Bid) *game.Game {
 // #56 : les relances sont naturelles — pacos possibles, faces variées,
 // retour de paco pas toujours face 2 — et toujours légales.
 func TestRaiseVariety(t *testing.T) {
-	b := NewNormal(rand.New(rand.NewSource(42)))
+	b := NewNormal(rand.New(rand.NewPCG(42, 42+1)))
 
 	// Enchère 4×4, le bot détient les 4 — il est sûr de son fait → raise.
 	g := newGame(t, [][]int{{4, 4, 4, 4, 1}, {2, 3, 5, 6, 2}, {1, 2, 3, 4, 5}},

@@ -2,7 +2,7 @@ package room
 
 import (
 	"encoding/json"
-	"math/rand"
+	"math/rand/v2"
 	"testing"
 
 	"doodo/internal/game"
@@ -21,7 +21,7 @@ func benchRoom(b *testing.B, n int) *Room {
 		Spectators:   true,
 	}
 	r := New("BENCH1", &Member{ID: "u1", Name: "alice"}, opts,
-		rand.New(rand.NewSource(1)), s.emit, clk.after)
+		rand.New(rand.NewPCG(1, 1+1)), s.emit, clk.after)
 	for i := 2; i <= n; i++ {
 		m := &Member{ID: "u" + string(rune('a'+i)), Name: "p" + string(rune('a'+i)), Connected: true}
 		if err := r.Join(m); err != nil {
@@ -64,7 +64,7 @@ func BenchmarkSendViewLocked(b *testing.B) {
 		TimerSeconds: 30, MaxPlayers: 6, Spectators: true,
 	}
 	r := New("BENCH2", &Member{ID: "u1", Name: "alice"}, opts,
-		rand.New(rand.NewSource(1)), s.emit, clk.after)
+		rand.New(rand.NewPCG(1, 1+1)), s.emit, clk.after)
 	for i := 2; i <= 6; i++ {
 		m := &Member{ID: "u" + string(rune('a'+i)), Name: "p" + string(rune('a'+i)), Connected: true}
 		if err := r.Join(m); err != nil {
@@ -93,7 +93,7 @@ func BenchmarkBroadcastLocked(b *testing.B) {
 		TimerSeconds: 30, MaxPlayers: 6, Spectators: true,
 	}
 	r := New("BENCH3", &Member{ID: "u1", Name: "alice"}, opts,
-		rand.New(rand.NewSource(1)), s.emit, clk.after)
+		rand.New(rand.NewPCG(1, 1+1)), s.emit, clk.after)
 	for i := 2; i <= 6; i++ {
 		m := &Member{ID: "u" + string(rune('a'+i)), Name: "p" + string(rune('a'+i)), Connected: true}
 		if err := r.Join(m); err != nil {

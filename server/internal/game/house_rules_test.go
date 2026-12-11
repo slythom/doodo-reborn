@@ -5,7 +5,7 @@ package game
 // bout via New + Apply.
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -178,7 +178,7 @@ func TestPacoByeEliminates(t *testing.T) {
 	// Pacobye : tirage 100 % pacos avec 4-5 dés → élimination d'office,
 	// la manche est relancée. On force le tirage via la fonction roll.
 	opts := Options{DicePerPlayer: 5, PacoJoker: true, CalzaEnabled: true, Rules: []string{"pacobye"}}
-	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewSource(1)))
+	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewPCG(1, 1+1)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestPacoByeRoundRestart(t *testing.T) {
 	// Parcours complet : la manche qui suit un lancer éliminatoire élimine
 	// le fautif et repart. On force le tirage du premier lancer.
 	opts := Options{DicePerPlayer: 5, PacoJoker: true, Rules: []string{"pacobye"}}
-	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewSource(2)))
+	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewPCG(2, 2+1)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,22 +231,22 @@ func TestPacoByeRoundRestart(t *testing.T) {
 
 func TestCalzoneRequiresCalza(t *testing.T) {
 	opts := Options{DicePerPlayer: 3, CalzaEnabled: false, Rules: []string{"calzone"}}
-	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewSource(1))); err == nil {
+	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewPCG(1, 1+1))); err == nil {
 		t.Error("calzone sans calza_enabled devrait être refusé")
 	}
 	opts.CalzaEnabled = true
-	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewSource(1))); err != nil {
+	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewPCG(1, 1+1))); err != nil {
 		t.Errorf("calzone avec calza : %v", err)
 	}
 }
 
 func TestDoublePacoRequiresJoker(t *testing.T) {
 	opts := Options{DicePerPlayer: 3, PacoJoker: false, Rules: []string{"double_paco"}}
-	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewSource(1))); err == nil {
+	if _, err := New(opts, []string{"a", "b"}, rand.New(rand.NewPCG(1, 1+1))); err == nil {
 		t.Error("double_paco sans paco_joker devrait être refusé")
 	}
 	opts.PacoJoker = true
-	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewSource(1)))
+	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewPCG(1, 1+1)))
 	if err != nil {
 		t.Fatalf("double_paco avec joker : %v", err)
 	}

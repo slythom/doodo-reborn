@@ -1,7 +1,7 @@
 package game
 
 import (
-	"math/rand"
+	"math/rand/v2"
 	"testing"
 )
 
@@ -9,7 +9,7 @@ import (
 func newTestGame(t *testing.T) *Game {
 	t.Helper()
 	opts := Options{DicePerPlayer: 3, PacoJoker: true, CalzaEnabled: true, PalificoEnabled: true}
-	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewSource(1)))
+	g, err := New(opts, []string{"a", "b", "c"}, rand.New(rand.NewPCG(1, 1+1)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -396,14 +396,14 @@ func TestAutoAction(t *testing.T) {
 func TestFullGameRandom(t *testing.T) {
 	// Joue des parties complètes avec stratégie simple : enchère min ou dudo
 	// aléatoire — vérifie que le moteur termine toujours.
-	for seed := int64(0); seed < 20; seed++ {
-		rng := rand.New(rand.NewSource(seed))
+	for seed := uint64(0); seed < 20; seed++ {
+		rng := rand.New(rand.NewPCG(seed, seed+1))
 		g, err := New(DefaultOptions(), []string{"a", "b", "c", "d", "e", "f"}, rng)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for i := 0; i < 10000 && !g.Over; i++ {
-			if rng.Intn(3) == 0 && g.HasBid {
+			if rng.IntN(3) == 0 && g.HasBid {
 				if _, err := g.Apply(g.Turn, Action{Type: ActionDudo}); err != nil {
 					t.Fatalf("seed %d: %v", seed, err)
 				}
