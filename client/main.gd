@@ -333,7 +333,7 @@ func _update_rules_pills() -> void:
 	_rules_built = true
 	var game_opts := UI.obj(UI.obj(view.get("options")).get("game"))
 	for id in UI.arr(game_opts.get("rules")):
-		var pill := UI.pill(String(RULE_NAMES.get(id, id)), Color("#E8E4FF"), Color("#6B4FC4"), 14)
+		var pill := UI.pill(String(RULE_NAMES.get(id, id)), Color.BLACK, Color.WHITE, 14, 900)
 		pill.tooltip_text = String(id)
 		rules_row.add_child(pill)
 
@@ -578,7 +578,12 @@ func _update_bid() -> void:
 	if view.get("has_bid", false):
 		bid_row.add_child(UI.label(str(int(b.get("quantity", 0))), 34, UI.INK, 700, true))
 		bid_row.add_child(UI.label("×", 24, UI.DIM, 800))
-		bid_row.add_child(UI.DieIcon.new(int(b.get("value", 1)), 34))
+		# Le dé est un carré centré dans la ligne, le texte repose sur sa
+		# baseline → décalage visuel (#67) : on le descend un peu.
+		var dm := MarginContainer.new()
+		dm.add_theme_constant_override("margin_top", 3)
+		dm.add_child(UI.DieIcon.new(int(b.get("value", 1)), 34))
+		bid_row.add_child(dm)
 		bid_row.add_child(UI.label("par", 20, UI.DIM, 600))
 		bid_row.add_child(UI.player_chip(_player_name(view.get("bidder", -1)), int(view.get("bidder", -1))))
 	else:
