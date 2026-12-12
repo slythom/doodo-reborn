@@ -1089,3 +1089,87 @@ func TestKickRejectedWhilePlaying(t *testing.T) {
 		t.Fatalf("kick en partie = %v, want ErrAlreadyStarted", err)
 	}
 }
+
+// Audit bis #3 : un hello idempotent (membre déjà connecté) ne doit pas
+// réarmer les timers — sinon n'importe quel membre réinitialise la
+// deadline du tour à volonté.
+func TestReconnectedWhileConnectedDoesNotRearm(t *testing.T) {
+	r, _, _ := newRoom(t)
+	r.Join(&Member{ID: "u2", Name: "bob"})
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	// Les deux joueurs sont humains : le tour est forcément un timer humain.
+	if r.turnDeadline.IsZero() {
+		t.Fatal("pas de deadline armée au lancement")
+	}
+	dl, gen := r.turnDeadline, r.timerGen
+	r.Reconnected(r.memberLocked("u1"))
+	if !r.turnDeadline.Equal(dl) {
+		t.Error("la deadline ne doit pas être réinitialisée par un hello idempotent")
+	}
+	if r.timerGen != gen {
+		t.Error("timerGen ne doit pas bouger sans reconnexion réelle")
+	}
+}
+
+// Audit bis #3 : déconnexion/reconnexion dans le délai de grâce (pas de
+// remplacement bot) — le budget du tour n'est pas rallongé.
+func TestReconnectedWithinGraceKeepsDeadline(t *testing.T) {
+	r, _, _ := newRoom(t)
+	r.Join(&Member{ID: "u2", Name: "bob"})
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	dl := r.turnDeadline
+	r.Disconnected("u2")
+	gen := r.timerGen
+	r.Reconnected(r.memberLocked("u2"))
+	if !r.turnDeadline.Equal(dl) {
+		t.Error("la reconnexion dans la grâce ne doit pas rallonger le tour")
+	}
+	if r.timerGen != gen {
+		t.Error("timerGen ne doit pas bouger sans reprise de main")
+	}
+}
+
+// Reprise bot → humain : le réarmement est nécessaire (le timer en vol est
+// un timer de bot) mais ne concerne que le siège du revenant.
+func TestReconnectedHandBackRearmsOnlyOwnSeat(t *testing.T) {
+	r, _, _ := newRoom(t)
+	r.Join(&Member{ID: "u2", Name: "bob"})
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	r.Disconnected("u2")
+	r.graceExpired("u2", r.timerGen) // remplacement bot sans fire()
+	m := r.memberLocked("u2")
+	if !m.ReplacedByBot {
+		t.Fatal("u2 devrait être remplacé par un bot")
+	}
+	seat := r.seatOfLocked("u2")
+
+	// Cas 1 : ce n'est PAS le tour de u2 → aucun réarmement.
+	if r.game.Turn == seat {
+		t.Skip("le tour est déjà à u2 dans cette graine")
+	}
+	gen := r.timerGen
+	r.Reconnected(m)
+	if r.timerGen != gen {
+		t.Error("hors de son tour, la reprise de main ne doit pas réarmer")
+	}
+
+	// Cas 2 : re-déconnexion, re-remplacement, et cette fois le tour est
+	// à u2 → réarmement en timer humain.
+	r.Disconnected("u2")
+	r.graceExpired("u2", r.timerGen)
+	r.game.Turn = seat
+	gen = r.timerGen
+	r.Reconnected(m)
+	if r.timerGen == gen {
+		t.Error("reprise de main pendant son tour : le timer humain doit être réarmé")
+	}
+	if r.turnDeadline.IsZero() {
+		t.Error("une deadline humaine doit être armée à la reprise")
+	}
+}

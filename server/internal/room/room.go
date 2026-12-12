@@ -503,19 +503,39 @@ func (r *Room) Disconnected(id string) {
 func (r *Room) Reconnected(m *Member) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	m.Connected = true
-	if m.ReplacedByBot {
-		m.ReplacedByBot = false
+	if m.Connected {
+		// Déjà connecté (hello idempotent de resync, double socket…) :
+		// vue rafraîchie, RIEN d'autre — réarmer les timers ici permettait
+		// à n'importe quel membre (spectateur compris) de réinitialiser la
+		// deadline du tour en rejouant hello en boucle (audit bis #3).
+		r.sendViewLocked(m)
+		return
 	}
+	m.Connected = true
+	handedBack := m.ReplacedByBot
+	m.ReplacedByBot = false
 	r.checkHumansLocked()
 	r.sendViewLocked(m)
 	r.broadcastLocked()
-	if r.State == "playing" {
-		if r.game.PendingSteal >= 0 {
-			r.armStealLocked(0)
-		} else {
-			r.armTurnLocked(0) // reprise : le timer repart
-		}
+	if !handedBack || r.State != "playing" || r.game == nil {
+		// Pas de reprise de main : les timers ne sont pas touchés — le
+		// budget du tour a continué de filer pendant l'absence et la
+		// reconnexion ne doit pas le rallonger.
+		return
+	}
+	// Reprise bot → humain : le timer armé est un timer de bot (latence
+	// simulée, action déjà décidée) — sans réarmement, le botAct en vol
+	// devient un no-op (ReplacedByBot levé) et le tour n'expire plus. Le
+	// réarmement ne concerne que le siège du revenant : un spectateur ou
+	// un joueur hors-tour n'a aucune raison de toucher aux timers.
+	seat := r.seatOfLocked(m.ID)
+	if seat < 0 {
+		return
+	}
+	if r.game.PendingSteal == seat {
+		r.armStealLocked(0)
+	} else if r.game.PendingSteal < 0 && r.game.Turn == seat {
+		r.armTurnLocked(0)
 	}
 }
 

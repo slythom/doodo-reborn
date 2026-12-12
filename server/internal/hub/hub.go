@@ -513,7 +513,13 @@ func (h *Hub) createRoom(c *conn, s *session, m protocol.ClientMsg) {
 	h.mu.Lock()
 	h.rooms[code] = r
 	h.mu.Unlock()
-	h.joinSession(s, r, member)
+	if !h.joinSession(s, r, member) {
+		// Course avec le matchmaking : la session est ailleurs — la salle
+		// fraîche est vide de fait, on la détruit plutôt que laisser un
+		// créateur fantôme.
+		h.destroyRoom(r)
+		return
+	}
 	slog.Info("room créée", "code", code, "par", s.name)
 }
 
@@ -534,19 +540,38 @@ func (h *Hub) joinRoom(c *conn, s *session, m protocol.ClientMsg) {
 		h.sendErr(c, "join_failed", err.Error())
 		return
 	}
-	h.joinSession(s, r, member)
+	if !h.joinSession(s, r, member) {
+		// Course avec le matchmaking : déjà dans une autre salle — on
+		// retire proprement le membre plutôt que laisser un fantôme.
+		if r.Leave(s.token) {
+			h.destroyRoom(r)
+		}
+	}
 }
 
-func (h *Hub) joinSession(s *session, r *room.Room, member *room.Member) {
+// joinSession attache la session à la room — compare-and-swap : si la
+// session a rejoint une AUTRE salle entre-temps (course avec le drain de
+// la file matchmaking, audit bis #2), on refuse plutôt qu'écraser son
+// appartenance, sinon le membre de l'ancienne salle devient un fantôme
+// connecté à jamais (humanCount ne descend plus, salle immortelle).
+func (h *Hub) joinSession(s *session, r *room.Room, member *room.Member) bool {
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s.room != nil && s.room != r {
+		return false
+	}
 	s.room = r
 	s.member = member
-	h.mu.Unlock()
+	return true
 }
 
-// leave = abandon volontaire / départ de la salle.
+// leave = abandon volontaire / départ de la salle. Retire aussi la session
+// de la file matchmaking : créer/rejoindre une salle (ou « leave » nu)
+// annule l'attente — sinon la session était matchée en fantôme depuis la
+// file alors qu'elle joue ailleurs (audit bis #2).
 func (h *Hub) leave(s *session) {
 	h.mu.Lock()
+	h.dequeueLocked(s)
 	r := s.room
 	h.mu.Unlock()
 	if r == nil {
@@ -574,6 +599,7 @@ func (h *Hub) onClose(c *conn, s *session) {
 		return
 	}
 	delete(h.conns, s.token)
+	h.dequeueLocked(s) // un déconnecté ne doit pas être matché (audit bis #2)
 	r := s.room
 	h.mu.Unlock()
 	if r != nil {
@@ -669,6 +695,21 @@ type queuedPlayer struct {
 	admin bool
 }
 
+// dequeueLocked retire une session de la file matchmaking — appelée sous
+// h.mu. File vidée → timer stoppé (il sera réarmé à la prochaine entrée).
+func (h *Hub) dequeueLocked(s *session) {
+	for i, q := range h.queue {
+		if q == s {
+			h.queue = append(h.queue[:i], h.queue[i+1:]...)
+			break
+		}
+	}
+	if len(h.queue) == 0 && h.queueTmr != nil {
+		h.queueTmr.Stop()
+		h.queueTmr = nil
+	}
+}
+
 // drainQueueLocked vide la file et stoppe son timer — appelée sous h.mu.
 // La construction de la salle se fait ensuite SANS le verrou : room.New
 // émet des vues qui reprennent h.mu via emit — tenir le verrou ici était
@@ -700,7 +741,24 @@ func (h *Hub) matchmake(queued []queuedPlayer) {
 		Spectators:     true,
 		Public:         true,
 	}
-	first := queued[0]
+	// Filtre les entrées devenues invalides depuis la mise en file —
+	// déconnectées (un fantôme compte comme humain connecté à jamais :
+	// humanCount ne descend plus, la salle devient immortelle) ou déjà
+	// dans une salle. La TÊTE de file est filtrée comme les autres :
+	// elle ne l'était pas avant (audit bis #2).
+	var avail []queuedPlayer
+	for _, q := range queued {
+		h.mu.Lock()
+		ok := q.sess.room == nil && h.conns[q.token] != nil
+		h.mu.Unlock()
+		if ok {
+			avail = append(avail, q)
+		}
+	}
+	if len(avail) == 0 {
+		return
+	}
+	first := avail[0]
 	member := &room.Member{ID: first.token, Name: first.name, Admin: first.admin}
 	r := room.New(h.newCode(), member, opts, nil, h.emit,
 		func(d time.Duration, f func()) interface{ Stop() bool } { return time.AfterFunc(d, f) })
@@ -708,19 +766,20 @@ func (h *Hub) matchmake(queued []queuedPlayer) {
 	h.mu.Lock()
 	h.rooms[r.Code] = r
 	h.mu.Unlock()
-	h.joinSession(first.sess, r, member)
+	if !h.joinSession(first.sess, r, member) {
+		h.destroyRoom(r) // la tête a rejoint une autre salle entre-temps
+		return
+	}
 
-	for _, q := range queued[1:] {
-		// Un joueur de la file a pu rejoindre une salle entre-temps.
-		h.mu.Lock()
-		busy := q.sess.room != nil
-		h.mu.Unlock()
-		if busy {
+	for _, q := range avail[1:] {
+		m := &room.Member{ID: q.token, Name: q.name, Admin: q.admin}
+		if err := r.Join(m); err != nil {
 			continue
 		}
-		m := &room.Member{ID: q.token, Name: q.name, Admin: q.admin}
-		if err := r.Join(m); err == nil {
-			h.joinSession(q.sess, r, m)
+		if !h.joinSession(q.sess, r, m) {
+			// Rejoint une autre salle entre le filtre et ici : on retire
+			// le membre plutôt que laisser un fantôme dans la partie.
+			r.Leave(q.token)
 		}
 	}
 	// Remplissage bots jusqu'à 6.
