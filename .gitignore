@@ -1,0 +1,8 @@
+# Artefacts locaux — base SQLite de dev (DOODO_DB défaut ./doodo.db)
+server/doodo.db
+server/doodo.db-shm
+server/doodo.db-wal
+
+# Rapports d'audit — contiennent des détails de vulnérabilités
+security-audit-*.html
+security-audit-*.md
