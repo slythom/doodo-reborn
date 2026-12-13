@@ -109,6 +109,58 @@ func TestRegisterLoginLogout(t *testing.T) {
 	}
 }
 
+// Audit bas : logout révoque le bearer au lieu de le laisser réutilisable.
+// Le jeton neuf est renvoyé dans account.token et la room suit la rotation
+// (l'hôte garde ses pouvoirs sans réintégration).
+func TestLogoutRotatesTokenAndKeepsRoomSeat(t *testing.T) {
+	st := openStore(t)
+	h := New(st)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	c := dial(t, wsURL)
+	defer c.ws.Close(websocket.StatusNormalClosure, "")
+	oldToken := hello(t, c, "invite")
+	c.send(t, map[string]any{"type": "register", "name": "rotate", "email": "r@x.fr", "pass": "motdepasse42"})
+	c.recv(t, "account", 5*time.Second)
+	c.send(t, map[string]any{"type": "create"})
+	v := decode[protocol.View](t, c.recv(t, "room_state", 3*time.Second))
+
+	c.send(t, map[string]any{"type": "logout"})
+	acc := decode[protocol.AccountInfo](t, c.recv(t, "account", 3*time.Second))
+	if acc.Token == "" || acc.Token == oldToken {
+		t.Fatalf("logout devrait rotater le jeton: old=%q account=%+v", oldToken, acc)
+	}
+	if st.TokenExists(oldToken) {
+		t.Fatal("l'ancien jeton devrait être révoqué en base")
+	}
+	if !st.TokenExists(acc.Token) {
+		t.Fatal("le jeton roté devrait être persisté")
+	}
+
+	// La session reste dans sa salle et conserve son rôle d'hôte : sans
+	// RotateMemberID, set_scene serait refusé (room.Host = ancien jeton).
+	c.send(t, map[string]any{"type": "set_scene", "scene": "foret"})
+	v = decode[protocol.View](t, c.recv(t, "room_state", 3*time.Second))
+	if v.Options.Scene != "foret" {
+		t.Fatalf("l'hôte devrait pouvoir agir après rotation, scene=%q", v.Options.Scene)
+	}
+
+	// Une NOUVELLE connexion avec l'ancien bearer ne le reprend pas : le
+	// serveur émet un jeton neuf, sans compte ni reprise de salle.
+	c2 := dial(t, wsURL)
+	defer c2.ws.Close(websocket.StatusNormalClosure, "")
+	c2.send(t, map[string]any{"type": "hello", "token": oldToken, "name": "copie"})
+	w := decode[protocol.Welcome](t, c2.recv(t, "welcome", 3*time.Second))
+	if w.Token == oldToken {
+		t.Fatal("l'ancien bearer ne devrait plus être adopté")
+	}
+	if w.Account != nil {
+		t.Fatalf("l'ancien bearer ne devrait plus être lié au compte: %+v", w.Account)
+	}
+}
+
 func TestRegisterValidation(t *testing.T) {
 	st := openStore(t)
 	h := New(st)

@@ -57,7 +57,7 @@ ferme la connexion.
 | `leave` | — | Quitte la salle (≠ déconnexion : pas de grace period) |
 | `register` | `pseudo`, `email`, `password` | Inscription = conversion : lie le jeton au nouveau compte (les participations du jeton deviennent celles du compte) |
 | `login` | `name` (pseudo ou email), `password` | Connexion : lie le jeton au compte (idempotent). `email` seul = rétrocompatible |
-| `logout` | — | Délie le jeton du compte (la session devient invité) |
+| `logout` | — | Délie le compte et révoque le jeton courant : la session continue en invité avec le jeton roté renvoyé dans `account.token` |
 | `profile` | — | Demande les stats du compte (`profile` en réponse ; refus `guest` pour un invité) |
 | `friend_add` | `target` = pseudo | Demande d'ami (acceptation requise ; notifie la cible si connectée) |
 | `friend_accept` | `friend` = id compte | Accepte une demande entrante |
@@ -97,10 +97,10 @@ validation (`error`).
 
 | `type` | `data` | Quand |
 |---|---|---|
-| `welcome` | `{token, name, account?}` | Après `hello` — **le client doit persister `token`** (il peut différer de celui envoyé : collision ou jeton neuf). `account` présent si le jeton est lié à un compte : `{id, pseudo, email, avatar, admin?}` |
-| `account` | `{id, pseudo, email, avatar, admin?}` ou `{}` | Réponse à `register`/`login`/`logout` — `{}` = déconnecté ; `admin` (§4.5) si le compte porte le flag |
+| `welcome` | `{token, name, account?}` | Après `hello` — **le client doit persister `token`** (il peut différer de celui envoyé : collision ou jeton neuf). `account` présent si le jeton est lié à un compte : `{id, pseudo, email, avatar, avatar_key?, admin?}` |
+| `account` | `{id, pseudo, email, avatar, avatar_key?, admin?}` ou `{token?}` | Réponse à `register`/`login`/`logout` — logout déconnecte le compte ET **rotationne le jeton** : `token` est alors le nouveau bearer à persister ; `admin` (§4.5) si le compte porte le flag |
 | `profile` | `{account, stats}` | Stats du compte : `{games, wins, podiums, dice_lost, calzas, elo, places}` — `places[i]` = nb de fois au placement i+1 |
-| `friends` | `{friends, requests_in, requests_out}` | Liste d'amis — `friends[i]` = `{id, pseudo, presence, room?, games, wins, elo}` (`presence` : `offline`/`online`/`lobby`/`playing`, `room` = code de la salle) ; `requests_in`/`requests_out` = `{id, pseudo}`. Poussé à jour après chaque mutation |
+| `friends` | `{friends, requests_in, requests_out}` | Liste d'amis — `friends[i]` = `{id, pseudo, presence, room?, avatar?, avatar_key?, games, wins, elo}` (`presence` : `offline`/`online`/`lobby`/`playing`, `room` = code de la salle) ; `requests_in`/`requests_out` = `{id, pseudo}`. Poussé à jour après chaque mutation |
 | `room_state` | `View` | Snapshot **complet** de la salle, à chaque changement (jointure, options, manche, enchère…) |
 | `events` | `{events: [Event]}` | Événements de partie (enchère, révélation, perte de dé, fin) — déclenchent animations/SFX |
 | `room_list` | `{rooms: [RoomSummary]}` | Réponse à `list_rooms` |
@@ -119,8 +119,9 @@ validation (`error`).
     "dice_count": 5,
     "dice": [1,3,4,4,6],      // présent pour soi ; pour tous en vue privilégiée (mode dieu, admin §4.5)
     "pub_dice": [3],          // dés dévoilés à tous (règle « Dé public »)
-    "account": 1,             // id compte si le joueur en a un → GET /avatars/{id}.png
+    "account": 1,             // id compte si le joueur en a un
     "avatar": true,           // un avatar est enregistré pour ce compte
+    "avatar_key": "9f…",      // capacité opaque → GET /avatars/{avatar_key}.png
     "games": 20, "wins": 9    // stats pour le badge de statut (calculé client)
   }],
   "round": 2, "turn": 1, "bid": {"quantity":4,"value":5}, "bidder": 1,
@@ -154,7 +155,7 @@ validation (`error`).
 | Route | Effet |
 |---|---|
 | `POST /avatar` | Upload avatar — `Authorization: Bearer <jeton>`, corps = image (png/jpg/webp ≤ 1 Mio) → recadrée PNG 128×128, blob en base |
-| `GET /avatars/{id}.png` | Avatar du compte `{id}` (public, cache 1 h) |
+| `GET /avatars/{avatar_key}.png` | Avatar désigné par sa clé publique opaque (cache 1 h) — les ids séquentiels ne sont plus acceptés |
 | `GET /join/{code}` | Page d'invitation : code, état de la salle, copie presse-papiers, téléchargement de l'app |
 | `GET /doodo.apk` | APK depuis `DOODO_APK` (défaut `/var/lib/doodo/doodo.apk`), 404 si absent |
 | `GET /healthz` | `ok` |

@@ -9,6 +9,7 @@
 package store
 
 import (
+	crand "crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -43,6 +44,7 @@ type Account struct {
 	PassHash  string
 	Admin     bool
 	HasAvatar bool
+	AvatarKey string // clé publique opaque de l'URL d'avatar — jamais l'id séquentiel
 	CreatedAt time.Time
 }
 
@@ -189,7 +191,70 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migration v4: %w", err)
 		}
 	}
-	return s.migrateTokenHashes()
+	if v < 5 {
+		// v5 : clé publique opaque des avatars — l'URL ne doit pas
+		// permettre d'énumérer les comptes par id séquentiel (audit bas).
+		if _, err := s.db.Exec(`
+			ALTER TABLE accounts ADD COLUMN avatar_key TEXT NOT NULL DEFAULT '';
+			PRAGMA user_version = 5;
+		`); err != nil {
+			return fmt.Errorf("migration v5: %w", err)
+		}
+	}
+	if err := s.migrateTokenHashes(); err != nil {
+		return err
+	}
+	if err := s.migrateAvatarKeys(); err != nil {
+		return err
+	}
+	// L'index unique n'est créé qu'APRÈS attribution des clés : dans une
+	// base v4 avec plusieurs comptes, la colonne ajoutée vaut '' partout
+	// et l'index échouerait avant la migration des lignes.
+	_, err := s.db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_avatar_key ON accounts(avatar_key)`)
+	return err
+}
+
+// newAvatarKey : identifiant public non devinable pour l'URL d'avatar —
+// 128 bits crypto/rand. L'id compte reste interne/fonctionnel, mais ne
+// doit plus servir de capacité de téléchargement.
+func newAvatarKey() (string, error) {
+	var b [16]byte
+	if _, err := crand.Read(b[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(b[:]), nil
+}
+
+// migrateAvatarKeys attribue une clé aux comptes historiques. Idempotent :
+// seuls les champs vides sont remplis — les clés sont stables pour garder
+// un cache client/CDN cohérent entre deux uploads.
+func (s *Store) migrateAvatarKeys() error {
+	rows, err := s.db.Query(`SELECT id FROM accounts WHERE avatar_key = ''`)
+	if err != nil {
+		return fmt.Errorf("migration avatar-key: %w", err)
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		key, err := newAvatarKey()
+		if err != nil {
+			return err
+		}
+		if _, err := s.db.Exec(`UPDATE accounts SET avatar_key = ? WHERE id = ?`, key, id); err != nil {
+			return fmt.Errorf("migration avatar-key: %w", err)
+		}
+	}
+	return nil
 }
 
 // migrateTokenHashes hache les jetons historiques persistés en clair
@@ -275,15 +340,47 @@ func (s *Store) LinkAccount(token string, accountID int64) error {
 	return err
 }
 
+// RotateToken remplace un jeton par un jeton neuf invité, atomiquement.
+// Utilisé au logout : l'ancien bearer cesse d'exister même si un attaquant
+// l'a copié avant la déconnexion (audit bas — rotation des credentials).
+// Les participations historiques ne sont pas réécrites : celles du compte
+// ont déjà été figées par ClaimParticipations ; les lignes invité restent
+// des faits de l'ancien jeton.
+func (s *Store) RotateToken(oldToken, newToken string) error {
+	oldHash, newHash := hashToken(oldToken), hashToken(newToken)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := time.Now().Unix()
+	// INSERT strict : une collision (théoriquement impossible à 128 bits)
+	// doit faire échouer la rotation, jamais détacher le jeton d'un autre.
+	if _, err := tx.Exec(
+		`INSERT INTO auth_tokens (token, account_id, created_at, last_seen)
+		 VALUES (?, NULL, ?, ?)`,
+		newHash, now, now); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM auth_tokens WHERE token = ?`, oldHash); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // ---- Comptes ----
 
 // CreateAccount inscrit un compte (§2.2). pseudo/email : unicité
 // insensible à la casse ; violations mappées en ErrPseudoTaken /
 // ErrEmailTaken.
 func (s *Store) CreateAccount(pseudo, email, passHash string) (int64, error) {
+	avatarKey, err := newAvatarKey()
+	if err != nil {
+		return 0, err
+	}
 	res, err := s.db.Exec(
-		`INSERT INTO accounts (pseudo, email, pass_hash, created_at) VALUES (?, ?, ?, ?)`,
-		pseudo, email, passHash, time.Now().Unix())
+		`INSERT INTO accounts (pseudo, email, pass_hash, avatar_key, created_at) VALUES (?, ?, ?, ?, ?)`,
+		pseudo, email, passHash, avatarKey, time.Now().Unix())
 	if err != nil {
 		if isUniqueViolation(err, "pseudo") {
 			return 0, ErrPseudoTaken
@@ -301,8 +398,8 @@ func (s *Store) AccountByEmail(email string) (*Account, error) {
 	a := &Account{}
 	var admin, created int64
 	err := s.db.QueryRow(
-		`SELECT id, pseudo, email, pass_hash, admin, avatar IS NOT NULL, created_at FROM accounts WHERE email = ?`,
-		email).Scan(&a.ID, &a.Pseudo, &a.Email, &a.PassHash, &admin, &a.HasAvatar, &created)
+		`SELECT id, pseudo, email, pass_hash, admin, avatar IS NOT NULL, avatar_key, created_at FROM accounts WHERE email = ?`,
+		email).Scan(&a.ID, &a.Pseudo, &a.Email, &a.PassHash, &admin, &a.HasAvatar, &a.AvatarKey, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoAccount
 	}
@@ -318,8 +415,8 @@ func (s *Store) AccountByID(id int64) (*Account, error) {
 	a := &Account{ID: id}
 	var admin, created int64
 	err := s.db.QueryRow(
-		`SELECT pseudo, email, pass_hash, admin, avatar IS NOT NULL, created_at FROM accounts WHERE id = ?`,
-		id).Scan(&a.Pseudo, &a.Email, &a.PassHash, &admin, &a.HasAvatar, &created)
+		`SELECT pseudo, email, pass_hash, admin, avatar IS NOT NULL, avatar_key, created_at FROM accounts WHERE id = ?`,
+		id).Scan(&a.Pseudo, &a.Email, &a.PassHash, &admin, &a.HasAvatar, &a.AvatarKey, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoAccount
 	}
@@ -344,10 +441,12 @@ func (s *Store) SetAvatar(accountID int64, png []byte) error {
 	return err
 }
 
-// Avatar retourne le blob PNG du compte (nil = pas d'avatar).
-func (s *Store) Avatar(accountID int64) ([]byte, error) {
+// AvatarByKey retourne le blob PNG désigné par la clé publique d'avatar
+// (nil = pas d'avatar). L'id séquentiel n'est plus accepté : il rendait
+// tous les avatars énumérables (audit bas).
+func (s *Store) AvatarByKey(key string) ([]byte, error) {
 	var b []byte
-	err := s.db.QueryRow(`SELECT avatar FROM accounts WHERE id = ?`, accountID).Scan(&b)
+	err := s.db.QueryRow(`SELECT avatar FROM accounts WHERE avatar_key = ?`, key).Scan(&b)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoAccount
 	}
@@ -376,9 +475,9 @@ func (s *Store) AccountByPseudo(pseudo string) (*Account, error) {
 	a := &Account{}
 	var admin, created int64
 	err := s.db.QueryRow(
-		`SELECT id, pseudo, email, pass_hash, admin, avatar IS NOT NULL, created_at FROM accounts WHERE pseudo = ?`,
+		`SELECT id, pseudo, email, pass_hash, admin, avatar IS NOT NULL, avatar_key, created_at FROM accounts WHERE pseudo = ?`,
 		pseudo).
-		Scan(&a.ID, &a.Pseudo, &a.Email, &a.PassHash, &admin, &a.HasAvatar, &created)
+		Scan(&a.ID, &a.Pseudo, &a.Email, &a.PassHash, &admin, &a.HasAvatar, &a.AvatarKey, &created)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -636,7 +735,7 @@ func (s *Store) Stats(accountID int64) (Stats, error) {
 // MiniStats : version légère de Stats pour l'affichage en jeu
 // (badge + avatar dans PlayerView) — une seule requête agrégée +
 // le flag avatar, pas de distribution des placements ni d'ELO.
-func (s *Store) MiniStats(accountID int64) (games, wins int, hasAvatar bool, err error) {
+func (s *Store) MiniStats(accountID int64) (games, wins int, hasAvatar bool, avatarKey string, err error) {
 	err = s.db.QueryRow(`
 		SELECT COUNT(*),
 		       COALESCE(SUM(CASE WHEN p.placement = 1 THEN 1 ELSE 0 END), 0)
@@ -645,11 +744,11 @@ func (s *Store) MiniStats(accountID int64) (games, wins int, hasAvatar bool, err
 		   OR p.token IN (SELECT token FROM auth_tokens WHERE account_id = ?)`,
 		accountID, accountID).Scan(&games, &wins)
 	if err != nil {
-		return 0, 0, false, err
+		return 0, 0, false, "", err
 	}
-	err = s.db.QueryRow(`SELECT avatar IS NOT NULL FROM accounts WHERE id = ?`,
-		accountID).Scan(&hasAvatar)
-	return games, wins, hasAvatar, err
+	err = s.db.QueryRow(`SELECT avatar IS NOT NULL, avatar_key FROM accounts WHERE id = ?`,
+		accountID).Scan(&hasAvatar, &avatarKey)
+	return games, wins, hasAvatar, avatarKey, err
 }
 
 // isUniqueViolation détecte une contrainte UNIQUE sqlite sur un index

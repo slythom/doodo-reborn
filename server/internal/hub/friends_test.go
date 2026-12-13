@@ -111,6 +111,9 @@ func TestPlayerViewAccountMeta(t *testing.T) {
 	if len(v.Players) != 1 || v.Players[0].Account != acc.ID {
 		t.Fatalf("account attendu %d : %+v", acc.ID, v.Players)
 	}
+	if acc.AvatarKey == "" {
+		t.Fatal("account.avatar_key attendu dans la réponse register")
+	}
 	if v.Players[0].Avatar {
 		t.Fatal("avatar ne devrait pas être présent sans upload")
 	}
@@ -138,16 +141,69 @@ func TestPlayerViewAccountMeta(t *testing.T) {
 			if !p.Avatar {
 				t.Fatal("avatar attendu après upload")
 			}
+			if p.AvatarKey != acc.AvatarKey {
+				t.Fatalf("avatar_key attendu %q, got %q", acc.AvatarKey, p.AvatarKey)
+			}
 		}
 		if p.Name == "bob" {
 			foundBob = true
-			if p.Account != 0 || p.Avatar {
+			if p.Account != 0 || p.Avatar || p.AvatarKey != "" {
 				t.Fatalf("invité ne devrait pas avoir de meta compte : %+v", p)
 			}
 		}
 	}
 	if !foundAlice || !foundBob {
 		t.Fatalf("joueurs manquants : %+v", v2.Players)
+	}
+}
+
+// Le cache meta des vues est par session, pas par compte : quand la même
+// session passe d'un compte à un autre sans se reconnecter, il ne doit pas
+// recycler avatar_key/stats du compte précédent pendant ses 30 s de TTL.
+func TestLoginSwitchInvalidatesAccountMetaCache(t *testing.T) {
+	st := openStore(t)
+	h := New(st)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	c := dial(t, wsURL)
+	defer c.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, c, "invite")
+	c.send(t, map[string]any{"type": "register", "name": "alice", "email": "a@x.fr", "pass": "motdepasse42"})
+	accA := decode[protocol.AccountInfo](t, c.recv(t, "account", 5*time.Second))
+	if err := st.SetAvatar(accA.ID, []byte("png")); err != nil {
+		t.Fatal(err)
+	}
+	bobID, err := st.CreateAccount("bob", "b@x.fr", hashPass("motdepasse42"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.send(t, map[string]any{"type": "create"})
+	v := decode[protocol.View](t, c.recv(t, "room_state", 3*time.Second))
+	if len(v.Players) != 1 || !v.Players[0].Avatar || v.Players[0].AvatarKey != accA.AvatarKey {
+		t.Fatalf("meta alice attendue en cache initial: %+v", v.Players)
+	}
+
+	// Login direct vers un autre compte sur la même session : aucune
+	// reconnexion, donc seul le reset explicite peut invalider le cache.
+	c.send(t, map[string]any{"type": "login", "name": "bob", "pass": "motdepasse42"})
+	accB := decode[protocol.AccountInfo](t, c.recv(t, "account", 5*time.Second))
+	if accB.ID != bobID {
+		t.Fatalf("login bob: %+v", accB)
+	}
+	c.send(t, map[string]any{"type": "set_scene", "scene": "foret"})
+	v = decode[protocol.View](t, c.recv(t, "room_state", 3*time.Second))
+	if len(v.Players) != 1 {
+		t.Fatalf("joueur manquant: %+v", v.Players)
+	}
+	p := v.Players[0]
+	if p.Account != bobID {
+		t.Fatalf("account bob attendu, got %+v", p)
+	}
+	if p.Avatar || p.AvatarKey == accA.AvatarKey {
+		t.Fatalf("meta du compte précédent recyclée: %+v", p)
 	}
 }
 

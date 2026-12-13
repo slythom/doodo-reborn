@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"testing"
 )
 
@@ -21,6 +20,10 @@ func TestAvatarUploadAndServe(t *testing.T) {
 
 	// Compte + jeton lié.
 	aid, _ := st.CreateAccount("av", "av@x.fr", "h")
+	acct, err := st.AccountByID(aid)
+	if err != nil || len(acct.AvatarKey) != 32 {
+		t.Fatalf("clé d'avatar attendue à la création: key=%q err=%v", acct.AvatarKey, err)
+	}
 	_ = st.UpsertToken("tok-av")
 	_ = st.LinkAccount("tok-av", aid)
 
@@ -55,7 +58,7 @@ func TestAvatarUploadAndServe(t *testing.T) {
 	}
 
 	// GET : 200 image/png, dimensions 128×128.
-	resp4, err := http.Get(srv.URL + "/avatars/" + strconv.FormatInt(aid, 10) + ".png")
+	resp4, err := http.Get(srv.URL + "/avatars/" + acct.AvatarKey + ".png")
 	if err != nil || resp4.StatusCode != 200 {
 		t.Fatalf("serve: code=%v err=%v", resp4.StatusCode, err)
 	}

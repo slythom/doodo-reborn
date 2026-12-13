@@ -96,7 +96,7 @@ func (h *Hub) friendList(c *conn, s *session) {
 			}
 			continue
 		}
-		fi := protocol.FriendInfo{ID: a.ID, Pseudo: a.Pseudo, Avatar: a.HasAvatar}
+		fi := protocol.FriendInfo{ID: a.ID, Pseudo: a.Pseudo, Avatar: a.HasAvatar, AvatarKey: a.AvatarKey}
 		fi.Presence, fi.Room = h.presenceOf(a.ID)
 		if st, err := h.store.Stats(a.ID); err == nil {
 			fi.Games, fi.Wins, fi.Elo = st.Games, st.Wins, st.Elo

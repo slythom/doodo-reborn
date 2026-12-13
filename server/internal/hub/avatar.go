@@ -2,7 +2,7 @@
 // pour ne pas encombrer le protocole de blobs base64.
 //
 //	POST /avatar           Authorization: Bearer <jeton> → PNG 128×128
-//	GET  /avatars/{id}.png → le blob (public : les avatars sont visibles)
+//	GET  /avatars/{key}.png → le blob (public : les avatars sont visibles)
 //
 // L'upload est normalisé côté serveur : décodage png/jpeg/webp, recadrage
 // carré centré, redimension 128×128, ré-encodage PNG — le client n'a pas
@@ -11,12 +11,12 @@ package hub
 
 import (
 	"bytes"
+	"encoding/hex"
 	"image"
 	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -92,19 +92,24 @@ func (h *Hub) avatarUpload(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// avatarServe : GET /avatars/{id}.png — public, cache 1 h.
+// avatarServe : GET /avatars/{key}.png — public, cache 1 h. La clé est
+// opacifiante (128 bits) : l'id séquentiel rendait tous les avatars
+// énumérables (audit bas).
 func (h *Hub) avatarServe(w http.ResponseWriter, r *http.Request) {
 	if h.store == nil {
 		http.NotFound(w, r)
 		return
 	}
-	name := r.PathValue("id")
-	id, err := strconv.ParseInt(strings.TrimSuffix(name, ".png"), 10, 64)
-	if err != nil {
+	key := strings.TrimSuffix(r.PathValue("key"), ".png")
+	if len(key) != 32 {
 		http.NotFound(w, r)
 		return
 	}
-	b, err := h.store.Avatar(id)
+	if raw, err := hex.DecodeString(key); err != nil || len(raw) != 16 {
+		http.NotFound(w, r)
+		return
+	}
+	b, err := h.store.AvatarByKey(key)
 	if err != nil || len(b) == 0 {
 		http.NotFound(w, r)
 		return

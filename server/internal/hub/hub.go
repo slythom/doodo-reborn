@@ -20,6 +20,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
@@ -46,7 +47,7 @@ const (
 
 // session identifie un client authentifié par son jeton invité.
 type session struct {
-	token     string
+	token     atomic.Value // string — mutable au logout (rotation), jamais nil après newSession
 	name      string
 	room      *room.Room
 	member    *room.Member
@@ -57,7 +58,34 @@ type session struct {
 	// joueur et par broadcast dans emit (audit #5).
 	metaGames, metaWins int
 	metaAvatar          bool
+	metaAvatarKey       string
 	metaAt              time.Time
+}
+
+func newSession(token string) *session {
+	s := &session{}
+	s.setToken(token)
+	return s
+}
+
+func (s *session) tokenString() string {
+	if v := s.token.Load(); v != nil {
+		return v.(string)
+	}
+	return ""
+}
+
+func (s *session) setToken(token string) {
+	s.token.Store(token)
+}
+
+// resetMetaLocked invalide les métadonnées compte cachées pour les vues —
+// appelée sous h.mu quand l'accountID change (login/register/logout). Sans
+// ça, le TTL de 30 s recyclerait stats/avatar_key du compte précédent.
+func (s *session) resetMetaLocked() {
+	s.metaGames, s.metaWins = 0, 0
+	s.metaAvatar, s.metaAvatarKey = false, ""
+	s.metaAt = time.Time{}
 }
 
 // conn est une connexion WS active, adressable par le token de sa session.
@@ -113,7 +141,7 @@ func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", h.serveWS)
 	mux.HandleFunc("POST /avatar", h.avatarUpload)
-	mux.HandleFunc("GET /avatars/{id}", h.avatarServe)
+	mux.HandleFunc("GET /avatars/{key}", h.avatarServe)
 	mux.HandleFunc("GET /join/{code}", h.joinPage)
 	mux.HandleFunc("GET /doodo.apk", h.apkServe)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -232,22 +260,22 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 	case "quick":
 		h.quickMatch(c, s)
 	case "launch":
-		h.roomCall(c, s, func(r *room.Room) error { return r.Launch(s.token) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.Launch(s.tokenString()) })
 	case "add_bot":
 		h.roomCall(c, s, func(r *room.Room) error {
-			_, err := r.AddBot(s.token)
+			_, err := r.AddBot(s.tokenString())
 			return err
 		})
 	case "remove_bot":
-		h.roomCall(c, s, func(r *room.Room) error { return r.RemoveBot(s.token, m.Target) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.RemoveBot(s.tokenString(), m.Target) })
 	case "kick":
-		h.roomCall(c, s, func(r *room.Room) error { return r.Kick(s.token, m.Target) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.Kick(s.tokenString(), m.Target) })
 	case "set_scene":
-		h.roomCall(c, s, func(r *room.Room) error { return r.SetScene(s.token, m.Scene) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.SetScene(s.tokenString(), m.Scene) })
 	case "set_options":
-		h.roomCall(c, s, func(r *room.Room) error { return r.SetOptions(s.token, m.Options) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.SetOptions(s.tokenString(), m.Options) })
 	case "god_dice":
-		h.roomCall(c, s, func(r *room.Room) error { return r.GodDice(s.token, m.Dice) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.GodDice(s.tokenString(), m.Dice) })
 	// Pouvoirs admin (§4.5) — chaque action est journalisée. refreshAdmin
 	// relit le flag en DB : une démotion par la CLI prend effet sans
 	// attendre la reconnexion (audit #14).
@@ -255,17 +283,17 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		if h.refreshAdmin(s) {
 			slog.Info("admin", "action", "dice", "seat", m.Seat, "dice", m.Dice, "by", s.name)
 		}
-		h.roomCall(c, s, func(r *room.Room) error { return r.AdminDice(s.token, m.Seat, m.Dice) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.AdminDice(s.tokenString(), m.Seat, m.Dice) })
 	case "admin_kick":
 		if h.refreshAdmin(s) {
 			slog.Info("admin", "action", "kick", "target", m.Target, "by", s.name)
 		}
-		h.roomCall(c, s, func(r *room.Room) error { return r.AdminKick(s.token, m.Target) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.AdminKick(s.tokenString(), m.Target) })
 	case "admin_resolve":
 		if h.refreshAdmin(s) {
 			slog.Info("admin", "action", "resolve", "by", s.name)
 		}
-		h.roomCall(c, s, func(r *room.Room) error { return r.AdminResolve(s.token) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.AdminResolve(s.tokenString()) })
 	case "admin_end":
 		if h.refreshAdmin(s) {
 			slog.Info("admin", "action", "end", "by", s.name)
@@ -273,20 +301,20 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		h.mu.Lock()
 		r := s.room
 		h.mu.Unlock()
-		if r != nil && r.AdminEnd(s.token) {
+		if r != nil && r.AdminEnd(s.tokenString()) {
 			h.destroyRoom(r)
 		}
 	case "rematch":
-		h.roomCall(c, s, func(r *room.Room) error { return r.Rematch(s.token) })
+		h.roomCall(c, s, func(r *room.Room) error { return r.Rematch(s.tokenString()) })
 	case "action":
 		h.gameAction(c, s, m)
 	case "chat":
 		if s.room != nil {
-			s.room.Chat(s.token, m.Text)
+			s.room.Chat(s.tokenString(), m.Text)
 		}
 	case "emote":
 		if s.room != nil {
-			s.room.Emote(s.token, m.Target, m.Text)
+			s.room.Emote(s.tokenString(), m.Target, m.Text)
 		}
 	case "list_rooms":
 		h.listRooms(c)
@@ -337,7 +365,7 @@ func (h *Hub) gameAction(c *conn, s *session, m protocol.ClientMsg) {
 		h.sendErr(c, "bad_action", "action inconnue: "+m.Action)
 		return
 	}
-	h.roomCall(c, s, func(r *room.Room) error { return r.Act(s.token, a) })
+	h.roomCall(c, s, func(r *room.Room) error { return r.Act(s.tokenString(), a) })
 }
 
 // ---- Sessions / rooms ----
@@ -396,7 +424,7 @@ func (h *Hub) hello(c *conn, m protocol.ClientMsg) *session {
 	}
 	s := h.sessions[token]
 	if s == nil {
-		s = &session{token: token}
+		s = newSession(token)
 		h.sessions[token] = s
 	}
 	h.mu.Unlock()
@@ -469,10 +497,10 @@ func (h *Hub) welcomeFor(s *session) protocol.Welcome {
 	h.mu.Lock()
 	aid := s.accountID
 	h.mu.Unlock()
-	w := protocol.Welcome{Token: s.token, Name: s.name, Proto: protocol.ProtoVersion}
+	w := protocol.Welcome{Token: s.tokenString(), Name: s.name, Proto: protocol.ProtoVersion}
 	if aid != 0 && h.store != nil {
 		if a, err := h.store.AccountByID(aid); err == nil {
-			w.Account = &protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, Admin: a.Admin}
+			w.Account = &protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, AvatarKey: a.AvatarKey, Admin: a.Admin}
 		}
 	}
 	return w
@@ -505,7 +533,7 @@ func (h *Hub) createRoom(c *conn, s *session, m protocol.ClientMsg) {
 		opts.GodMode = false // le mode dieu exige une salle privée (§4.5)
 	}
 	code := h.newCode()
-	member := &room.Member{ID: s.token, Name: s.name, Admin: s.admin}
+	member := &room.Member{ID: s.tokenString(), Name: s.name, Admin: s.admin}
 	r := room.New(code, member, opts, nil, h.emit, func(d time.Duration, f func()) interface{ Stop() bool } {
 		return time.AfterFunc(d, f)
 	})
@@ -535,7 +563,7 @@ func (h *Hub) joinRoom(c *conn, s *session, m protocol.ClientMsg) {
 		return // déjà dedans
 	}
 	h.leave(s)
-	member := &room.Member{ID: s.token, Name: s.name, Admin: s.admin}
+	member := &room.Member{ID: s.tokenString(), Name: s.name, Admin: s.admin}
 	if err := r.Join(member); err != nil {
 		h.sendErr(c, "join_failed", err.Error())
 		return
@@ -543,7 +571,7 @@ func (h *Hub) joinRoom(c *conn, s *session, m protocol.ClientMsg) {
 	if !h.joinSession(s, r, member) {
 		// Course avec le matchmaking : déjà dans une autre salle — on
 		// retire proprement le membre plutôt que laisser un fantôme.
-		if r.Leave(s.token) {
+		if r.Leave(s.tokenString()) {
 			h.destroyRoom(r)
 		}
 	}
@@ -577,7 +605,7 @@ func (h *Hub) leave(s *session) {
 	if r == nil {
 		return
 	}
-	if r.Leave(s.token) {
+	if r.Leave(s.tokenString()) {
 		h.destroyRoom(r)
 	}
 	h.mu.Lock()
@@ -594,16 +622,16 @@ func (h *Hub) onClose(c *conn, s *session) {
 		return
 	}
 	h.mu.Lock()
-	if h.conns[s.token] != c {
+	if h.conns[s.tokenString()] != c {
 		h.mu.Unlock()
 		return
 	}
-	delete(h.conns, s.token)
+	delete(h.conns, s.tokenString())
 	h.dequeueLocked(s) // un déconnecté ne doit pas être matché (audit bis #2)
 	r := s.room
 	h.mu.Unlock()
 	if r != nil {
-		r.Disconnected(s.token)
+		r.Disconnected(s.tokenString())
 	}
 }
 
@@ -721,7 +749,7 @@ func (h *Hub) drainQueueLocked() []queuedPlayer {
 	}
 	queued := make([]queuedPlayer, 0, len(h.queue))
 	for _, s := range h.queue {
-		queued = append(queued, queuedPlayer{sess: s, token: s.token, name: s.name, admin: s.admin})
+		queued = append(queued, queuedPlayer{sess: s, token: s.tokenString(), name: s.name, admin: s.admin})
 	}
 	h.queue = h.queue[:0]
 	return queued
@@ -815,7 +843,7 @@ func (h *Hub) emit(to []string, env protocol.Envelope) {
 				}
 				p.Account = s.accountID
 				if time.Since(s.metaAt) < metaTTL {
-					p.Avatar, p.Games, p.Wins = s.metaAvatar, s.metaGames, s.metaWins
+					p.Avatar, p.AvatarKey, p.Games, p.Wins = s.metaAvatar, s.metaAvatarKey, s.metaGames, s.metaWins
 				} else {
 					stale = append(stale, s)
 				}
@@ -843,16 +871,16 @@ func (h *Hub) emit(to []string, env protocol.Envelope) {
 				continue
 			}
 			done[aid] = true
-			g, w, av, err := h.store.MiniStats(aid)
+			g, w, av, key, err := h.store.MiniStats(aid)
 			if err != nil {
 				continue
 			}
 			h.mu.Lock()
-			s.metaGames, s.metaWins, s.metaAvatar, s.metaAt = g, w, av, time.Now()
+			s.metaGames, s.metaWins, s.metaAvatar, s.metaAvatarKey, s.metaAt = g, w, av, key, time.Now()
 			h.mu.Unlock()
 			for i := range v.Players {
 				if v.Players[i].Account == aid {
-					v.Players[i].Avatar, v.Players[i].Games, v.Players[i].Wins = av, g, w
+					v.Players[i].Avatar, v.Players[i].AvatarKey, v.Players[i].Games, v.Players[i].Wins = av, key, g, w
 				}
 			}
 		}

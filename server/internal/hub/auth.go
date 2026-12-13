@@ -138,21 +138,30 @@ func (h *Hub) register(c *conn, s *session, m protocol.ClientMsg) {
 		h.sendErr(c, "store_err", "inscription impossible")
 		return
 	}
-	if err := h.store.LinkAccount(s.token, id); err != nil {
+	if err := h.store.LinkAccount(s.tokenString(), id); err != nil {
 		slog.Error("link account", "err", err)
 	}
-	if err := h.store.ClaimParticipations(s.token, id); err != nil {
+	if err := h.store.ClaimParticipations(s.tokenString(), id); err != nil {
 		slog.Error("claim participations", "err", err)
 	}
 	h.mu.Lock()
 	s.accountID = id
+	s.resetMetaLocked() // le compte change : ne pas recycler stats/avatar du précédent
 	s.name = pseudo
 	if s.member != nil {
 		s.member.Name = pseudo
 	}
 	h.mu.Unlock()
 	slog.Info("compte créé", "pseudo", pseudo)
-	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{ID: id, Pseudo: pseudo, Email: email}})
+	// Relecture pour inclure la clé d'avatar attribuée à la création —
+	// le client en a besoin dès le premier upload (aucune reconnexion).
+	info := protocol.AccountInfo{ID: id, Pseudo: pseudo, Email: email}
+	if a, err := h.store.AccountByID(id); err == nil {
+		info.AvatarKey = a.AvatarKey
+	} else {
+		slog.Error("account after register", "err", err)
+	}
+	h.deliver(c, protocol.Envelope{Type: "account", Data: info})
 }
 
 // login : rattache le jeton au compte existant — les participations
@@ -190,14 +199,15 @@ func (h *Hub) login(c *conn, s *session, m protocol.ClientMsg) {
 		h.sendErr(c, "bad_credentials", "pseudo ou mot de passe incorrect")
 		return
 	}
-	if err := h.store.LinkAccount(s.token, a.ID); err != nil {
+	if err := h.store.LinkAccount(s.tokenString(), a.ID); err != nil {
 		slog.Error("link account", "err", err)
 	}
-	if err := h.store.ClaimParticipations(s.token, a.ID); err != nil {
+	if err := h.store.ClaimParticipations(s.tokenString(), a.ID); err != nil {
 		slog.Error("claim participations", "err", err)
 	}
 	h.mu.Lock()
 	s.accountID = a.ID
+	s.resetMetaLocked() // un autre compte peut s'être connecté sur cette session
 	s.name = a.Pseudo
 	s.admin = a.Admin
 	if s.member != nil {
@@ -206,24 +216,60 @@ func (h *Hub) login(c *conn, s *session, m protocol.ClientMsg) {
 	}
 	h.mu.Unlock()
 	slog.Info("login", "pseudo", a.Pseudo)
-	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, Admin: a.Admin}})
+	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, AvatarKey: a.AvatarKey, Admin: a.Admin}})
 }
 
-// logout : détache le jeton du compte — la session redevient invitée.
+// logout : détache le compte puis ROTATIONNE le jeton — l'ancien bearer
+// cesse d'exister, même chez un attaquant qui l'aurait copié avant la
+// déconnexion (audit bas). La session courante continue en invité avec le
+// jeton neuf renvoyé dans account.token ; les autres appareils éventuels
+// gardent leur propre jeton (déconnexion locale, pas globale).
 func (h *Hub) logout(c *conn, s *session) {
+	h.mu.Lock()
+	oldToken := s.tokenString()
+	linked := s.accountID != 0
+	h.mu.Unlock()
+	if !linked {
+		h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{}})
+		return
+	}
+	newTok := newToken()
 	if h.store != nil {
-		if err := h.store.LinkAccount(s.token, 0); err != nil {
-			slog.Error("unlink account", "err", err)
+		if err := h.store.RotateToken(oldToken, newTok); err != nil {
+			slog.Error("rotate token", "err", err)
+			h.sendErr(c, "store_err", "déconnexion impossible")
+			return
 		}
 	}
+
+	// Bascule mémoire hub : sessions/conns sont indexées sur le bearer.
+	// Le basculement est volontairement atomique sous h.mu pour que les
+	// dispatches concurrents voient soit l'ancien soit le nouveau token.
 	h.mu.Lock()
+	if h.sessions[oldToken] == s {
+		delete(h.sessions, oldToken)
+		h.sessions[newTok] = s
+	}
+	if existing := h.conns[oldToken]; existing != nil {
+		delete(h.conns, oldToken)
+		h.conns[newTok] = existing
+	}
+	s.setToken(newTok)
 	s.accountID = 0
+	s.resetMetaLocked()
 	s.admin = false
 	if s.member != nil {
 		s.member.Admin = false
 	}
+	rm, member := s.room, s.member
 	h.mu.Unlock()
-	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{}})
+
+	// Les rooms keyent leurs membres par jeton interne (jamais exposé) :
+	// elle suivent la rotation pour préserver reconnexion, host et siège.
+	if rm != nil && member != nil {
+		rm.RotateMemberID(oldToken, newTok)
+	}
+	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{Token: newTok}})
 }
 
 // profile : compte + stats agrégées (écran profil du client, §2.4).
@@ -251,7 +297,7 @@ func (h *Hub) profile(c *conn, s *session) {
 		return
 	}
 	h.deliver(c, protocol.Envelope{Type: "profile", Data: protocol.ProfileInfo{
-		Account: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, Admin: a.Admin},
+		Account: protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, AvatarKey: a.AvatarKey, Admin: a.Admin},
 		Stats: protocol.StatsInfo{
 			Games: st.Games, Wins: st.Wins, Podiums: st.Podiums,
 			DiceLost: st.DiceLost, Calzas: st.Calzas, Elo: st.Elo,

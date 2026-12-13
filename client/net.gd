@@ -18,7 +18,7 @@ signal friends(data: Dictionary)
 const DEFAULT_URL := "wss://doodo.sylvainthomas.fr/ws"
 # Version du protocole — doit coller à protocol.ProtoVersion côté
 # serveur (#33) ; incrémentée ensemble à chaque rupture de compat.
-const PROTO_VERSION := 1
+const PROTO_VERSION := 2
 # DOODO_PROFILE permet plusieurs instances sur la même machine (jetons
 # distincts, sinon la seconde vole la session de la première).
 var CFG: String = "user://session%s.cfg" % OS.get_environment("DOODO_PROFILE")
@@ -143,10 +143,7 @@ func _on_packet(txt: String) -> void:
 		data = {}
 	match env.get("type", ""):
 		"welcome":
-			token = data.get("token", token)
-			var cfg := ConfigFile.new()
-			cfg.set_value("session", "token", token)
-			cfg.save(CFG)
+			_persist_token(String(data.get("token", token)))
 			var proto := int(data.get("proto", 0))
 			if proto != PROTO_VERSION:
 				net_error.emit("version",
@@ -156,6 +153,9 @@ func _on_packet(txt: String) -> void:
 		"account":
 			# Logout = AccountInfo vide ({pseudo:"",email:""}) — un dict
 			# non vide ferait croire à une session compte (branche « connecté »).
+			# Le serveur y joint parfois un jeton fraîchement roté : il
+			# remplace immédiatement l'ancien bearer persisté.
+			_persist_token(String(data.get("token", "")))
 			account_info = data if data.get("pseudo", "") != "" else {}
 			account.emit(data)
 		"profile":
@@ -192,6 +192,15 @@ static func _intify(v: Variant) -> Variant:
 	elif v is float and v == floor(v):
 		return int(v)
 	return v
+
+
+func _persist_token(new_token: String) -> void:
+	if new_token == "":
+		return
+	token = new_token
+	var cfg := ConfigFile.new()
+	cfg.set_value("session", "token", token)
+	cfg.save(CFG)
 
 # ---- Commandes (miroir du protocole serveur) ----
 
@@ -241,41 +250,41 @@ func admin_kick(member_id: String) -> void:
 func admin_resolve() -> void: _send({"type": "admin_resolve"})
 func admin_end() -> void: _send({"type": "admin_end"})
 
-# ---- Avatars (§2.3) : GET /avatars/{id}.png, cache en mémoire ----
+# ---- Avatars (§2.3) : GET /avatars/{avatar_key}.png, cache en mémoire ----
 
-var _avatar_cache := {}   # account_id -> ImageTexture
-var _avatar_pending := {} # account_id -> [TextureRect en attente]
+var _avatar_cache := {}   # avatar_key -> ImageTexture
+var _avatar_pending := {} # avatar_key -> [TextureRect en attente]
 
 # Télécharge puis applique l'avatar du compte dans `into` (rendu visible
-# à l'arrivée). Appels multiples pour un même compte mutualisés.
-func load_avatar(account_id: int, into: TextureRect) -> void:
-	if account_id <= 0 or not is_instance_valid(into):
+# à l'arrivée). Appels multiples pour une même clé mutualisés.
+func load_avatar(avatar_key: String, into: TextureRect) -> void:
+	if avatar_key == "" or not is_instance_valid(into):
 		return
-	if _avatar_cache.has(account_id):
-		into.texture = _avatar_cache[account_id]
+	if _avatar_cache.has(avatar_key):
+		into.texture = _avatar_cache[avatar_key]
 		into.visible = true
 		return
-	if _avatar_pending.has(account_id):
-		_avatar_pending[account_id].append(into)
+	if _avatar_pending.has(avatar_key):
+		_avatar_pending[avatar_key].append(into)
 		return
-	_avatar_pending[account_id] = [into]
+	_avatar_pending[avatar_key] = [into]
 	var req := HTTPRequest.new()
 	add_child(req)
-	req.request_completed.connect(_on_avatar_done.bind(account_id, req))
-	req.request("%s/avatars/%d.png" % [http_base(), account_id])
+	req.request_completed.connect(_on_avatar_done.bind(avatar_key, req))
+	req.request("%s/avatars/%s.png" % [http_base(), avatar_key])
 
 func _on_avatar_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArray,
-		account_id: int, req: HTTPRequest) -> void:
+		avatar_key: String, req: HTTPRequest) -> void:
 	req.queue_free()
-	var waiting: Array = _avatar_pending.get(account_id, [])
-	_avatar_pending.erase(account_id)
+	var waiting: Array = _avatar_pending.get(avatar_key, [])
+	_avatar_pending.erase(avatar_key)
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		return
 	var img := Image.new()
 	if img.load_png_from_buffer(body) != OK:
 		return
 	var tex := ImageTexture.create_from_image(img)
-	_avatar_cache[account_id] = tex
+	_avatar_cache[avatar_key] = tex
 	for into in waiting:
 		if is_instance_valid(into):
 			into.texture = tex

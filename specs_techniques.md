@@ -67,7 +67,7 @@ doodo-reborn/
 - **Règles du protocole** : toute action est validée serveur (tour, légalité d'enchère §1.2) ; le client affiche seulement ce que son rôle autorise.
 - Schémas formalisés dans `shared/protocol.md` (contrat de messages, tenu à jour à la main).
 
-*Acté — corrigé (v0.11+) : **tout passe par le WS**, auth comprise* — `register`/`login`/`logout`/`profile` sont des messages WS sur la session existante (le jeton reste la seule identité — lié au compte ou non). HTTP uniquement pour ce qui n'est pas du jeu : `POST /avatar` + `GET /avatars/{id}.png` (upload/distribution d'avatars), `GET /join/{code}` (page d'invitation), `GET /doodo.apk`, `GET /healthz`.
+*Acté — corrigé (v0.11+) : **tout passe par le WS**, auth comprise* — `register`/`login`/`logout`/`profile` sont des messages WS sur la session existante (le jeton reste la seule identité — lié au compte ou non). HTTP uniquement pour ce qui n'est pas du jeu : `POST /avatar` + `GET /avatars/{avatar_key}.png` (upload/distribution d'avatars), `GET /join/{code}` (page d'invitation), `GET /doodo.apk`, `GET /healthz`.
 
 ---
 

@@ -860,7 +860,7 @@ func _refresh_acct() -> void:
 		_acct_sub.add_theme_color_override("font_color", UI.DIM)
 		_acct_q.visible = false
 		if Net.account_info.get("avatar", false):
-			_fetch_avatar(_acct_av, int(Net.account_info.get("id", 0)))
+			_fetch_avatar(_acct_av, String(Net.account_info.get("avatar_key", "")))
 
 # Tuile de stat (modale compte) : gros chiffre + légende discrète sur
 # fond carte. Retourne le Label de valeur à remplir.
@@ -961,12 +961,13 @@ func _account_modal() -> void:
 			if acct.get("avatar", false):
 				Net.account_info["avatar"] = true
 				Net.account_info["id"] = int(acct.get("id", 0))
-				_fetch_avatar(av, int(acct.get("id", 0)))
+				Net.account_info["avatar_key"] = String(acct.get("avatar_key", ""))
+				_fetch_avatar(av, String(acct.get("avatar_key", "")))
 		Net.profile.connect(prof_cb)
 		m.tree_exited.connect(func() -> void: Net.profile.disconnect(prof_cb))
 		_acc_send(func() -> void: Net.acc_profile(), status)
 		if Net.account_info.get("avatar", false):
-			_fetch_avatar(av, int(Net.account_info.get("id", 0)))
+			_fetch_avatar(av, String(Net.account_info.get("avatar_key", "")))
 		var fr_btn := UI.button("AMIS", "btn", true)
 		fr_btn.pressed.connect(_friends_modal)
 		m.add_child(fr_btn)
@@ -975,7 +976,7 @@ func _account_modal() -> void:
 		av_btn.pressed.connect(func() -> void:
 			_pick_avatar(status, func() -> void:
 				Net.account_info["avatar"] = true
-				_fetch_avatar(av, int(Net.account_info.get("id", 0)))))
+				_fetch_avatar(av, String(Net.account_info.get("avatar_key", "")))))
 		m.add_child(av_btn)
 		var out := UI.button("SE DÉCONNECTER", "dudo", true)
 		out.pressed.connect(func() -> void:
@@ -1092,7 +1093,7 @@ func _friends_modal() -> void:
 			if f.get("avatar", false):
 				var av := UI.avatar_rect(34)
 				row.add_child(av)
-				Net.load_avatar(fid, av)
+				Net.load_avatar(String(f.get("avatar_key", "")), av)
 			var name_l := UI.label(String(f.get("pseudo", "?")), 19,
 				UI.GREEN if pres != "offline" else UI.DIM)
 			row.add_child(name_l)
@@ -1285,10 +1286,10 @@ func _wr_badge(games: int, wins: int) -> Dictionary:
 			return {"label": t[1], "color": t[2]}
 	return {"label": "NOOB", "color": UI.DIM}
 
-# _fetch_avatar : GET /avatars/{id}.png → texture (cache-bust ?t= pour
-# voir le nouvel avatar après upload).
-func _fetch_avatar(tr: TextureRect, account_id: int) -> void:
-	if account_id <= 0:
+# _fetch_avatar : GET /avatars/{avatar_key}.png → texture (cache-bust
+# ?t= pour voir le nouvel avatar après upload).
+func _fetch_avatar(tr: TextureRect, avatar_key: String) -> void:
+	if avatar_key == "":
 		return
 	var req := HTTPRequest.new()
 	add_child(req)
@@ -1299,7 +1300,7 @@ func _fetch_avatar(tr: TextureRect, account_id: int) -> void:
 			if img.load_png_from_buffer(body) == OK:
 				tr.texture = ImageTexture.create_from_image(img)
 				tr.visible = true)
-	req.request("%s/avatars/%d.png?t=%d" % [Net.http_base(), account_id,
+	req.request("%s/avatars/%s.png?t=%d" % [Net.http_base(), avatar_key,
 		int(Time.get_unix_time_from_system())])
 
 # _pick_avatar : sélecteur natif (SAF sur Android) puis upload.
@@ -1673,7 +1674,7 @@ func _on_view(v: Dictionary) -> void:
 				if p.get("avatar", false):
 					var av := UI.avatar_rect(34)
 					row.add_child(av)
-					Net.load_avatar(acc, av)
+					Net.load_avatar(String(p.get("avatar_key", "")), av)
 				row.add_child(chip)
 				var b := _wr_badge(int(p.get("games", 0)), int(p.get("wins", 0)))
 				var bl := UI.label(b.label, 13, b.color)

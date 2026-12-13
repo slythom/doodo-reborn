@@ -278,7 +278,7 @@ func _seat_badge(p: Dictionary) -> Dictionary:
 		row.add_child(av)
 		row.add_child(chip)
 		v.add_child(row)
-		Net.load_avatar(acc, av)
+		Net.load_avatar(String(p.get("avatar_key", "")), av)
 	else:
 		v.add_child(chip)
 	vp.add_child(v)

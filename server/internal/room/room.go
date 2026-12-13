@@ -60,6 +60,7 @@ type Member struct {
 	Spectator     bool // a rejoint en spectateur ou a été éliminé
 	ReplacedByBot bool // humain déconnecté remplacé par un bot (reprend la main au retour)
 	Admin         bool // compte admin (§4.5) : voit tous les dés + pouvoirs
+	graceGen      int  // génération du délai de grâce — invalide les timers de déconnexion obsolètes
 }
 
 type Room struct {
@@ -492,7 +493,11 @@ func (r *Room) Disconnected(id string) {
 	}
 	if r.State == "playing" {
 		r.broadcastLocked()
-		gen := r.timerGen
+		// Génération propre au membre : reconnecter puis redéconnecter
+		// invalide le timer précédent. Sinon le premier des timers empilés
+		// expirait en premier et raccourcissait la grâce de 60 s (audit bas).
+		m.graceGen++
+		gen := m.graceGen
 		r.newTimer(DisconnectGrace, func() { r.graceExpired(id, gen) })
 	}
 	r.checkHumansLocked()
@@ -512,6 +517,7 @@ func (r *Room) Reconnected(m *Member) {
 		return
 	}
 	m.Connected = true
+	m.graceGen++ // toute grâce encore en vol devient obsolète
 	handedBack := m.ReplacedByBot
 	m.ReplacedByBot = false
 	r.checkHumansLocked()
@@ -543,7 +549,7 @@ func (r *Room) graceExpired(id string, gen int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	m := r.memberLocked(id)
-	if m == nil || m.Connected || m.Bot {
+	if m == nil || m.Connected || m.Bot || gen != m.graceGen || r.closed {
 		return
 	}
 	seat := r.seatOfLocked(id)
@@ -830,6 +836,38 @@ func (r *Room) memberLocked(id string) *Member {
 		}
 	}
 	return r.spectators[id]
+}
+
+// RotateMemberID remplace l'identifiant interne d'un membre (rotation du
+// jeton au logout). L'id public ne change pas : rien n'est visible côté
+// clients, seules les clés internes de routage/pouvoirs suivent. Les sièges
+// sont des pointeurs, ils n'ont donc pas à être réécrits.
+func (r *Room) RotateMemberID(oldID, newID string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if oldID == "" || newID == "" || oldID == newID || r.memberLocked(newID) != nil {
+		return false
+	}
+	m := r.memberLocked(oldID)
+	if m == nil {
+		return false
+	}
+	m.ID = newID
+	if r.Host == oldID {
+		r.Host = newID
+	}
+	if r.Creator == oldID {
+		r.Creator = newID
+	}
+	if _, ok := r.spectators[oldID]; ok {
+		delete(r.spectators, oldID)
+		r.spectators[newID] = m
+	}
+	if r.kicked[oldID] {
+		delete(r.kicked, oldID)
+		r.kicked[newID] = true
+	}
+	return true
 }
 
 // memberByWireLocked résout un id reçu du client (PlayerView.id) : d'abord

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -44,6 +45,96 @@ func TestTokenLifecycle(t *testing.T) {
 	id, _ = s.TokenAccount("tok1")
 	if id != 0 {
 		t.Fatalf("jeton détaché devrait rendre 0, got %d", id)
+	}
+}
+
+func TestRotateTokenRevokesOldBearer(t *testing.T) {
+	s := openTest(t)
+	_ = s.UpsertToken("oldtok")
+	accID, _ := s.CreateAccount("alice", "a@x.fr", "h")
+	_ = s.LinkAccount("oldtok", accID)
+	if err := s.RotateToken("oldtok", "newtok"); err != nil {
+		t.Fatal(err)
+	}
+	if s.TokenExists("oldtok") {
+		t.Fatal("l'ancien jeton devrait être révoqué")
+	}
+	if !s.TokenExists("newtok") {
+		t.Fatal("le nouveau jeton devrait exister")
+	}
+	if id, _ := s.TokenAccount("newtok"); id != 0 {
+		t.Fatalf("le nouveau jeton devrait être invité, account=%d", id)
+	}
+}
+
+// Migration v5 : une base v4 avec plusieurs comptes doit recevoir des clés
+// d'avatar opaques, uniques et stables — et l'index unique ne doit être
+// créé qu'après leur attribution (sinon les chaînes vides initiales entrent en collision).
+func TestMigrateV5AvatarKeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`
+		CREATE TABLE accounts (
+			id INTEGER PRIMARY KEY,
+			pseudo TEXT NOT NULL UNIQUE COLLATE NOCASE,
+			email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+			pass_hash TEXT NOT NULL,
+			admin INTEGER NOT NULL DEFAULT 0,
+			created_at INTEGER NOT NULL,
+			avatar BLOB
+		);
+		CREATE TABLE auth_tokens (
+			token TEXT PRIMARY KEY,
+			account_id INTEGER REFERENCES accounts(id),
+			created_at INTEGER NOT NULL,
+			last_seen INTEGER NOT NULL
+		);
+		CREATE TABLE participations (
+			game_id INTEGER NOT NULL,
+			token TEXT NOT NULL,
+			account_id INTEGER,
+			pseudo TEXT NOT NULL,
+			placement INTEGER NOT NULL,
+			dice_lost INTEGER NOT NULL DEFAULT 0,
+			calzas INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (game_id, token)
+		);
+		INSERT INTO accounts (pseudo, email, pass_hash, created_at) VALUES
+			('alice', 'a@x.fr', 'h', 1), ('bob', 'b@x.fr', 'h', 1);
+		PRAGMA user_version = 4;
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var version int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
+		t.Fatalf("user_version=%d err=%v, want 5", version, err)
+	}
+	seen := map[string]bool{}
+	for _, id := range []int64{1, 2} {
+		a, err := s.AccountByID(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(a.AvatarKey) != 32 {
+			t.Fatalf("compte %d: clé avatar invalide %q", id, a.AvatarKey)
+		}
+		if seen[a.AvatarKey] {
+			t.Fatalf("clé avatar dupliquée: %q", a.AvatarKey)
+		}
+		seen[a.AvatarKey] = true
 	}
 }
 

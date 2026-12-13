@@ -1142,8 +1142,8 @@ func TestReconnectedHandBackRearmsOnlyOwnSeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Disconnected("u2")
-	r.graceExpired("u2", r.timerGen) // remplacement bot sans fire()
 	m := r.memberLocked("u2")
+	r.graceExpired("u2", m.graceGen) // remplacement bot sans fire()
 	if !m.ReplacedByBot {
 		t.Fatal("u2 devrait être remplacé par un bot")
 	}
@@ -1162,7 +1162,7 @@ func TestReconnectedHandBackRearmsOnlyOwnSeat(t *testing.T) {
 	// Cas 2 : re-déconnexion, re-remplacement, et cette fois le tour est
 	// à u2 → réarmement en timer humain.
 	r.Disconnected("u2")
-	r.graceExpired("u2", r.timerGen)
+	r.graceExpired("u2", m.graceGen)
 	r.game.Turn = seat
 	gen = r.timerGen
 	r.Reconnected(m)
@@ -1171,5 +1171,36 @@ func TestReconnectedHandBackRearmsOnlyOwnSeat(t *testing.T) {
 	}
 	if r.turnDeadline.IsZero() {
 		t.Error("une deadline humaine doit être armée à la reprise")
+	}
+}
+
+// Audit bas : les délais de grâce ne doivent pas s'empiler — déconnexion,
+// reconnexion puis redéconnexion laisse le PREMIER timer expirer avant le
+// second si la génération n'est pas invalidée, raccourcissant la grâce.
+func TestGraceTimersAreInvalidatedOnReconnect(t *testing.T) {
+	r, _, _ := newRoom(t)
+	if err := r.Join(&Member{ID: "u2", Name: "bob"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Launch("u1"); err != nil {
+		t.Fatal(err)
+	}
+	m := r.memberLocked("u2")
+	r.Disconnected("u2") // timer de grâce n°1
+	gen1 := m.graceGen
+	r.Reconnected(m)     // invalide n°1 avant son expiration
+	r.Disconnected("u2") // timer de grâce n°2 — la grâce repart de zéro
+	gen2 := m.graceGen
+	if gen1 == gen2 {
+		t.Fatal("chaque déconnexion doit armer une nouvelle génération de grâce")
+	}
+
+	r.graceExpired("u2", gen1) // expiration de n°1 : doit être un no-op
+	if m.ReplacedByBot {
+		t.Fatal("le timer de grâce obsolète ne doit pas remplacer le joueur")
+	}
+	r.graceExpired("u2", gen2) // expiration de n°2 : la vraie grâce s'applique
+	if !m.ReplacedByBot {
+		t.Fatal("le timer de grâce courant devrait remplacer le joueur par un bot")
 	}
 }

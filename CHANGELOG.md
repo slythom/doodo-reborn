@@ -3,6 +3,24 @@
 Toutes les modifications notables de Doodo, par version.
 Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
+## [v0.13.15] — 2026-12-13
+
+### Sécurité
+- **Audit bas — avatars non énumérables** : les images ne sont plus
+  servies par id séquentiel `/avatars/{id}.png` mais par une clé
+  publique opaque 128 bits `/avatars/{avatar_key}.png`, stockée en base
+  (migration v5) et propagée dans `account`, `friends` et `room_state`.
+  Protocole v2 — les anciens clients doivent être mis à jour.
+- **Audit bas — rotation au logout** : se déconnecter révoque le bearer
+  courant en base et le remplace par un jeton invité neuf, renvoyé dans
+  `account.token` et persisté par le client ; la salle courante suit la
+  rotation (siège, host et reconnexion conservés). Les caches de
+  stats/avatar sont aussi invalidés quand la session change de compte.
+- **Audit bas — grâces de déconnexion** : chaque reconnexion invalide
+  le timer de grâce précédent ; les timers empilés ne peuvent plus
+  remplacer/éliminer un joueur avant la fin réelle de ses 60 s.
+- `go mod tidy` : dépendances directes correctement déclarées.
+
 ## [v0.13.14] — 2026-12-09
 
 ### Modifié

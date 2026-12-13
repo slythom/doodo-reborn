@@ -12,7 +12,7 @@ import (
 
 func mkSession(t *testing.T, h *Hub, token string, withConn bool) (*session, *conn) {
 	t.Helper()
-	s := &session{token: token}
+	s := newSession(token)
 	h.mu.Lock()
 	h.sessions[token] = s
 	var c *conn
@@ -60,8 +60,8 @@ func TestOnCloseDequeues(t *testing.T) {
 func TestMatchmakeSkipsDisconnectedAndBusy(t *testing.T) {
 	h := New(nil)
 	live, _ := mkSession(t, h, "live", true)
-	dead, _ := mkSession(t, h, "dead", false)   // pas de conn — déconnecté
-	busy, bc := mkSession(t, h, "busy", true)    // en salle entre-temps
+	dead, _ := mkSession(t, h, "dead", false) // pas de conn — déconnecté
+	busy, bc := mkSession(t, h, "busy", true) // en salle entre-temps
 	h.createRoom(bc, busy, protocol.ClientMsg{})
 	h.mu.Lock()
 	other := busy.room
