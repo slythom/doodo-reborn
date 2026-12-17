@@ -490,6 +490,58 @@ func TestTokenCollisionZombieTakeover(t *testing.T) {
 	}
 }
 
+// Signalement UGC (Play Store) : la cible doit être un membre de la
+// salle, le plaignant reçoit un ack « info » et la ligne est persistée.
+func TestReport(t *testing.T) {
+	st := openStore(t)
+	h := New(st)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	alice := dial(t, wsURL)
+	defer alice.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, alice, "alice")
+	alice.send(t, map[string]any{"type": "create"})
+	code := decodeView(t, alice.recv(t, "room_state", 3*time.Second)).Code
+
+	bob := dial(t, wsURL)
+	defer bob.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, bob, "bob")
+
+	// Hors salle → refusé.
+	bob.send(t, map[string]any{"type": "report", "target": "alice", "text": "mechant"})
+	if e := recvErr(t, bob); e.Code != "no_room" {
+		t.Fatalf("attendu no_room, got %+v", e)
+	}
+
+	bob.send(t, map[string]any{"type": "join", "code": code})
+	bob.recv(t, "room_state", 3*time.Second)
+
+	// Cible absente de la table → refusé.
+	bob.send(t, map[string]any{"type": "report", "target": "fantome", "text": "x"})
+	if e := recvErr(t, bob); e.Code != "bad_target" {
+		t.Fatalf("attendu bad_target, got %+v", e)
+	}
+
+	// Signalement valide → ack info + ligne en base.
+	bob.send(t, map[string]any{"type": "report", "target": "alice", "text": "mechant"})
+	env := bob.recv(t, "notice", 3*time.Second)
+	raw, _ := json.Marshal(env.Data)
+	var n protocol.Notice
+	_ = json.Unmarshal(raw, &n)
+	if n.Kind != "info" {
+		t.Fatalf("attendu notice info, got %+v", n)
+	}
+	var count int
+	if err := st.DB().QueryRow(`SELECT COUNT(*) FROM reports WHERE reported = 'alice'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("attendu 1 report en base, got %d", count)
+	}
+}
+
 // Issue #5 : le client lit l'id du bot dans la vue et l'envoie à remove_bot.
 func TestRemoveBotEndToEnd(t *testing.T) {
 	h := New(nil)

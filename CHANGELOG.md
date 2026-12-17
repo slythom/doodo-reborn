@@ -5,6 +5,23 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 
 ## [v0.13.15] — 2026-12-13
 
+### Ajouté
+- **Signalement de chat (UGC Play Store)** : bouton ⚑ sur chaque
+  message du chat de salle d'attente → confirmation → le message cité
+  et les deux pseudos sont enregistrés en base (table `reports`,
+  migration v6, throttle IP partagé) pour revue manuelle.
+- **Suppression de compte (Play Store §2.1 / RGPD)** : bouton dans la
+  modale Compte (mot de passe exigé) + formulaire web public
+  `GET/POST /delete-account` ; effacement transactionnel du compte,
+  jetons, amitiés, participations et parties orphelines ; toutes les
+  sessions live repassent invitées.
+- **Politique de confidentialité** : page `GET /privacy` (thème Doodo,
+  RGPD, contact `doodo@sylvainthomas.fr`), liée au formulaire de
+  suppression.
+- **Keystore release dédié** : l'APK n'est plus signé avec le debug
+  keystore public mais avec une clé RSA 2048 propre au projet (hors
+  repo, credentials par variables d'environnement).
+
 ### Sécurité
 - **Audit bas — avatars non énumérables** : les images ne sont plus
   servies par id séquentiel `/avatars/{id}.png` mais par une clé

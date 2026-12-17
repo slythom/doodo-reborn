@@ -319,6 +319,8 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		if s.room != nil {
 			s.room.Emote(s.tokenString(), m.Target, m.Text)
 		}
+	case "report":
+		h.report(c, s, m)
 	case "list_rooms":
 		h.listRooms(c)
 	case "register":
@@ -682,6 +684,44 @@ func (h *Hub) listRooms(c *conn) {
 	slog.Info("room list", "rooms", list)
 	h.deliver(c, protocol.Envelope{Type: "room_list", Data: protocol.RoomList{Rooms: list}})
 	slog.Info("delivered room list", "rooms", list)
+}
+
+// report enregistre un signalement de chat (politique UGC du Play
+// Store). Le message cité est tronqué, la cible doit être un membre de
+// la salle du plaignant, et le throttle IP est partagé avec l'auth —
+// un plaignant qui spamme épuise aussi son quota de login.
+func (h *Hub) report(c *conn, s *session, m protocol.ClientMsg) {
+	if !throttle(c.ip) {
+		h.sendErr(c, "throttled", "trop de tentatives, réessaie plus tard")
+		return
+	}
+	r := s.room
+	if r == nil {
+		h.sendErr(c, "no_room", "aucune salle")
+		return
+	}
+	target := strings.TrimSpace(m.Target)
+	if target == "" || !r.HasName(target) {
+		h.sendErr(c, "bad_target", "joueur introuvable à cette table")
+		return
+	}
+	text := strings.TrimSpace(m.Text)
+	if text == "" {
+		h.sendErr(c, "empty", "rien à signaler")
+		return
+	}
+	if len(text) > 300 {
+		text = text[:300]
+	}
+	if err := h.store.AddReport(s.name, target, text, r.Code); err != nil {
+		slog.Error("report", "err", err)
+		h.sendErr(c, "internal", "signalement impossible")
+		return
+	}
+	slog.Info("report", "from", s.name, "target", target, "room", r.Code, "ip", c.ip)
+	h.deliver(c, protocol.Envelope{Type: "notice", Data: protocol.Notice{
+		Kind: "info", Text: "signalement envoyé",
+	}})
 }
 
 // ---- Matchmaking (§3.3) ----

@@ -48,6 +48,24 @@ func TestTokenLifecycle(t *testing.T) {
 	}
 }
 
+// Signalements (v6, UGC Play Store) : insertion + survie à la
+// suppression des comptes (pas de FK — la trace de modération reste).
+func TestAddReport(t *testing.T) {
+	s := openTest(t)
+	if err := s.AddReport("bob", "alice", "propos choquants", "ABC123"); err != nil {
+		t.Fatal(err)
+	}
+	var reporter, reported, text, roomCode string
+	err := s.db.QueryRow(`SELECT reporter, reported, text, room FROM reports`).Scan(
+		&reporter, &reported, &text, &roomCode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reporter != "bob" || reported != "alice" || text != "propos choquants" || roomCode != "ABC123" {
+		t.Fatalf("report mal stocké: %q %q %q %q", reporter, reported, text, roomCode)
+	}
+}
+
 func TestRotateTokenRevokesOldBearer(t *testing.T) {
 	s := openTest(t)
 	_ = s.UpsertToken("oldtok")
@@ -119,8 +137,8 @@ func TestMigrateV5AvatarKeys(t *testing.T) {
 	}
 	defer s.Close()
 	var version int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 5 {
-		t.Fatalf("user_version=%d err=%v, want 5", version, err)
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
+		t.Fatalf("user_version=%d err=%v, want 6", version, err)
 	}
 	seen := map[string]bool{}
 	for _, id := range []int64{1, 2} {

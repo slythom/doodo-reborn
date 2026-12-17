@@ -201,6 +201,24 @@ func (s *Store) migrate() error {
 			return fmt.Errorf("migration v5: %w", err)
 		}
 	}
+	if v < 6 {
+		// v6 : signalements de chat (politique UGC du Play Store) — le
+		// message cité est stocké avec les deux pseudos pour revue
+		// manuelle ; pas de FK, le signalement survit aux comptes.
+		if _, err := s.db.Exec(`
+			CREATE TABLE reports (
+				id         INTEGER PRIMARY KEY,
+				reporter   TEXT NOT NULL,
+				reported   TEXT NOT NULL,
+				text       TEXT NOT NULL,
+				room       TEXT NOT NULL DEFAULT '',
+				created_at INTEGER NOT NULL
+			);
+			PRAGMA user_version = 6;
+		`); err != nil {
+			return fmt.Errorf("migration v6: %w", err)
+		}
+	}
 	if err := s.migrateTokenHashes(); err != nil {
 		return err
 	}
@@ -512,6 +530,16 @@ func (s *Store) DeleteAccount(id int64) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// AddReport enregistre un signalement de chat (politique UGC du Play
+// Store : les joueurs doivent pouvoir dénoncer un contenu choquant).
+// Revue manuelle via la table reports — pas de workflow automatisé.
+func (s *Store) AddReport(reporter, reported, text, roomCode string) error {
+	_, err := s.db.Exec(
+		`INSERT INTO reports (reporter, reported, text, room, created_at) VALUES (?, ?, ?, ?, ?)`,
+		reporter, reported, text, roomCode, time.Now().Unix())
+	return err
 }
 
 // ---- Amis (§2.3) ----

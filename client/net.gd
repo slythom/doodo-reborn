@@ -218,6 +218,9 @@ func add_bot() -> void: _send({"type": "add_bot"})
 func remove_bot(id: String) -> void: _send({"type": "remove_bot", "target": id})
 func leave() -> void: _send({"type": "leave"})
 func chat(text: String) -> void: _send({"type": "chat", "text": text})
+# Signalement UGC (Play Store) : target = pseudo affiché, text = message cité.
+func report(target: String, text: String) -> void:
+	_send({"type": "report", "target": target, "text": text})
 func emote(target_seat: int, kind: String) -> void: _send({"type": "emote", "target": str(target_seat), "text": kind})
 func bid(quantity: int, value: int) -> void: _send({"type": "action", "action": "bid", "quantity": quantity, "value": value})
 func dudo() -> void: _send({"type": "action", "action": "dudo"})

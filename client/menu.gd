@@ -1797,9 +1797,10 @@ func _on_notice(d: Dictionary) -> void:
 			_browse.visible = false
 			_home.visible = true
 		"chat":
-			var msg := "%s : %s" % [d.get("from", "?"), UI.chat_text(d.get("text", ""))]
-			_set_status(msg, UI.BLUE_DK)
-			_chat_append(msg)
+			var from_name := String(d.get("from", "?"))
+			var chat_txt := String(UI.chat_text(d.get("text", "")))
+			_set_status("%s : %s" % [from_name, chat_txt], UI.BLUE_DK)
+			_chat_append(from_name, chat_txt)
 		"friend_request":
 			_friend_request_popup(String(d.get("from", "?")), int(d.get("friend", 0)))
 		"friend_accepted":
@@ -1809,10 +1810,25 @@ func _on_notice(d: Dictionary) -> void:
 		"info":
 			_set_status(d.get("text", ""), UI.DIM)
 
-func _chat_append(msg: String) -> void:
-	var l := UI.label(msg, 20, UI.INK)
+func _chat_append(from_name: String, text: String) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var l := UI.label("%s : %s" % [from_name, text], 20, UI.INK)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_chat_log.add_child(l)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(l)
+	# Signalement UGC (Play Store) : ⚑ sur les messages des autres —
+	# confirmation puis le serveur enregistre pour revue manuelle.
+	var me := String(Net.account_info.get("pseudo", Net.last_name))
+	if from_name != me:
+		var flag := UI.button("⚑", "btn")
+		flag.add_theme_font_size_override("font_size", 15)
+		flag.custom_minimum_size.x = 32
+		flag.pressed.connect(func() -> void:
+			_confirm("SIGNALER ?", "Signaler « %s » de %s ?" % [text, from_name],
+				func() -> void: Net.report(from_name, text)))
+		row.add_child(flag)
+	_chat_log.add_child(row)
 	while _chat_log.get_child_count() > 30:
 		_chat_log.get_child(0).queue_free()
 	# Scrolle en bas après que le conteneur a refait sa mise en page.

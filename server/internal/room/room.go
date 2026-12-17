@@ -821,6 +821,25 @@ func (r *Room) Members() []*Member {
 	return append([]*Member(nil), r.players...)
 }
 
+// HasName indique si le pseudo est porté par un membre actuel de la
+// salle (joueur ou spectateur) — validation des signalements de chat :
+// on ne peut dénoncer que quelqu'un présent à la table.
+func (r *Room) HasName(name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, m := range r.players {
+		if m.Name == name {
+			return true
+		}
+	}
+	for _, m := range r.spectators {
+		if m.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
 // IsGodModeCreator indique si le mode dieu est actif pour ce membre —
 // inerte tant que la salle est publique (§4.5 : salles privées uniquement).
 func (r *Room) IsGodModeCreator(id string) bool {
