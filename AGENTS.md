@@ -18,11 +18,20 @@
 
 ```sh
 cd client
+set -a; . ~/.config/doodo/release.env; set +a
 godot --headless --export-release "Android" build/doodo.apk
 ```
 
-- Keystore release = keystore debug (même cert → mises à jour OK),
-  configuré dans `export_presets.cfg`.
+- Keystore release dédié : `~/.local/share/godot/keystores/doodo-release.keystore`
+  (alias `doodo`, hors repo — `*.keystore` ignoré). Le preset laisse les
+  champs `keystore/release*` vides : les credentials passent par les
+  variables `GODOT_ANDROID_KEYSTORE_RELEASE_*` définies dans
+  `~/.config/doodo/release.env` (local, `chmod 600`, non commité).
+  Export : `set -a; . ~/.config/doodo/release.env; set +a` avant la
+  commande godot ci-dessous.
+- ⚠️ Apps déjà installées signées debug : la MAJ refusera
+  (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`) → désinstaller puis
+  réinstaller une fois.
 - L'erreur `cannot connect to daemon at tcp:5037` (adb) est bénigne ;
   vérifier plutôt `unzip -l build/doodo.apk | grep META-INF` (3 fichiers
   = signé) et `unzip -p … assets/project.binary | strings` (version +
