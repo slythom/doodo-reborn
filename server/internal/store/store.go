@@ -488,6 +488,32 @@ func (s *Store) AccountByPseudo(pseudo string) (*Account, error) {
 	return a, nil
 }
 
+// DeleteAccount : effacement complet d'un compte (Play Store §2.1 /
+// droit à l'effacement RGPD) — compte, jetons de session, amitiés,
+// participations, et les parties devenues sans participant.
+func (s *Store) DeleteAccount(id int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, q := range []struct {
+		sql  string
+		args []any
+	}{
+		{`DELETE FROM friends WHERE a_id = ? OR b_id = ?`, []any{id, id}},
+		{`DELETE FROM participations WHERE account_id = ?`, []any{id}},
+		{`DELETE FROM auth_tokens WHERE account_id = ?`, []any{id}},
+		{`DELETE FROM accounts WHERE id = ?`, []any{id}},
+		{`DELETE FROM games WHERE NOT EXISTS (SELECT 1 FROM participations p WHERE p.game_id = games.id)`, nil},
+	} {
+		if _, err := tx.Exec(q.sql, q.args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
 // ---- Amis (§2.3) ----
 
 // Friendship : une ligne friends vue d'un compte — Other = l'autre bout.

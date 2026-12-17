@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -304,5 +306,111 @@ func TestProfile(t *testing.T) {
 	_ = json.Unmarshal(raw, &wel)
 	if wel.Name != "proplayer" {
 		t.Fatalf("le hello devrait être écrasé par le pseudo du compte: %s", wel.Name)
+	}
+}
+
+// delete_account (WS) : mot de passe exigé, session détachée, données
+// effacées — et le formulaire web POST /delete-account fait pareil.
+func TestDeleteAccount(t *testing.T) {
+	attempts.Delete("127.0.0.1") // isolation du throttle global (5/min/ip)
+	st := openStore(t)
+	h := New(st)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	c := dial(t, wsURL)
+	defer c.ws.Close(websocket.StatusNormalClosure, "")
+	token := hello(t, c, "invite")
+	c.send(t, map[string]any{"type": "register", "name": "alice", "email": "a@x.fr", "pass": "motdepasse42"})
+	c.recv(t, "account", 5*time.Second)
+
+	// Un invité ne peut pas supprimer : pas de compte lié.
+	c2 := dial(t, wsURL)
+	defer c2.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, c2, "guest")
+	c2.send(t, map[string]any{"type": "delete_account", "pass": "x"})
+	if e := recvErr(t, c2); e.Code != "no_account" {
+		t.Fatalf("attendu no_account, got %+v", e)
+	}
+
+	// Mauvais mot de passe → refusé.
+	c.send(t, map[string]any{"type": "delete_account", "pass": "fauxfauxfaux"})
+	if e := recvErr(t, c); e.Code != "bad_credentials" {
+		t.Fatalf("attendu bad_credentials, got %+v", e)
+	}
+	if a, _ := st.AccountByPseudo("alice"); a == nil {
+		t.Fatal("le compte doit survivre à un mauvais mot de passe")
+	}
+
+	// Bon mot de passe → account vide poussé + store nettoyé.
+	c.send(t, map[string]any{"type": "delete_account", "pass": "motdepasse42"})
+	env := c.recv(t, "account", 5*time.Second)
+	if acc := decode[protocol.AccountInfo](t, env); acc.Pseudo != "" {
+		t.Fatalf("account devrait être vide après suppression: %+v", acc)
+	}
+	if a, _ := st.AccountByPseudo("alice"); a != nil {
+		t.Fatal("le compte doit être supprimé")
+	}
+	if id, _ := st.TokenAccount(token); id != 0 {
+		t.Fatalf("le jeton devrait être mort: %d", id)
+	}
+
+	// Reconnexion : l'ancien jeton vit encore en mémoire (session invité
+	// jusqu'au GC janitor) — ce qui compte : plus aucun compte rattaché.
+	c.send(t, map[string]any{"type": "hello", "token": token, "name": "invite"})
+	w := decode[protocol.Welcome](t, c.recv(t, "welcome", 3*time.Second))
+	if w.Account != nil {
+		t.Fatalf("session invitée attendue: %+v", w.Account)
+	}
+}
+
+func TestDeleteAccountWeb(t *testing.T) {
+	attempts.Delete("127.0.0.1")
+	st := openStore(t)
+	h := New(st)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+
+	if _, err := st.CreateAccount("alice", "a@x.fr", hashPass("motdepasse42")); err != nil {
+		t.Fatal(err)
+	}
+	// GET : le formulaire se sert.
+	resp, err := srv.Client().Get(srv.URL + "/delete-account")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.Contains(string(body), "SUPPRIMER") {
+		t.Fatalf("GET /delete-account: %d", resp.StatusCode)
+	}
+	// POST mauvais mot de passe → erreur générique, compte intact.
+	resp, err = srv.Client().PostForm(srv.URL+"/delete-account",
+		url.Values{"ident": {"alice"}, "pass": {"faux"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if !strings.Contains(string(body), "Identifiants incorrects") {
+		t.Fatal("mauvais mot de passe devrait être refusé")
+	}
+	if a, _ := st.AccountByPseudo("alice"); a == nil {
+		t.Fatal("compte doit survivre")
+	}
+	// POST correct → suppression.
+	resp, err = srv.Client().PostForm(srv.URL+"/delete-account",
+		url.Values{"ident": {"alice"}, "pass": {"motdepasse42"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if !strings.Contains(string(body), "Compte supprim") {
+		t.Fatal("suppression attendue")
+	}
+	if a, _ := st.AccountByPseudo("alice"); a != nil {
+		t.Fatal("compte devrait être effacé")
 	}
 }

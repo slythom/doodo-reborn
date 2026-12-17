@@ -826,6 +826,43 @@ func _confirm(title: String, msg: String, on_yes: Callable) -> void:
 func _confirm_leave_lobby() -> void:
 	_confirm("QUITTER ?", "Quitter la salle ?", _leave_lobby)
 
+# Suppression définitive du compte (exigence Play Store : suppression
+# accessible dans l'app + via /delete-account sur le web). Le mot de
+# passe est exigé : un jeton volé ne suffit pas à détruire le compte.
+func _delete_account_modal() -> void:
+	var m := UI.open_modal(self, 420)
+	var t := UI.pix_label("SUPPRIMER ?", 14, UI.RED_DK)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(t)
+	var d := UI.label("Compte, stats, amis et historique seront effacés. Définitif.", 16, UI.INK, 600)
+	d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	d.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(d)
+	var pw := _line_edit("Mot de passe", 60)
+	pw.secret = true
+	m.add_child(pw)
+	var status := UI.label("", 15, UI.RED_DK)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	m.add_child(row)
+	var no := UI.button("NON", "btn", true)
+	no.pressed.connect(m.close)
+	row.add_child(no)
+	var yes := UI.button("SUPPRIMER", "dudo", true)
+	yes.pressed.connect(func() -> void:
+		_acc_send(func() -> void: Net.acc_delete_account(pw.text), status))
+	row.add_child(yes)
+	m.add_child(status)
+	# bad_credentials → status ; compte vide poussé au succès → fermeture.
+	var err_cb := func(_c: String, msg: String) -> void: status.text = msg
+	var acc_cb := func(_i: Dictionary) -> void: m.close()
+	Net.net_error.connect(err_cb)
+	Net.account.connect(acc_cb)
+	m.tree_exited.connect(func() -> void:
+		Net.net_error.disconnect(err_cb)
+		Net.account.disconnect(acc_cb))
+
 func _leave_lobby() -> void:
 	Net.leave()
 	_lobby.visible = false
@@ -986,6 +1023,9 @@ func _account_modal() -> void:
 				_acc_send(func() -> void: Net.acc_logout(), status)
 				m.close()))
 		m.add_child(out)
+		var del := UI.button("SUPPRIMER LE COMPTE", "btn", true)
+		del.pressed.connect(_delete_account_modal)
+		m.add_child(del)
 	else:
 		var d := UI.label("Un compte réserve ton pseudo et garde tes stats. " \
 			+ "T'inscrire rattache tes parties d'invité au compte.", 17, UI.DIM, 600)

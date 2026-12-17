@@ -290,3 +290,77 @@ func TestFriends(t *testing.T) {
 		t.Fatal("accept entrant devrait marcher")
 	}
 }
+
+// DeleteAccount : effacement complet (Play Store §2.1 / RGPD) —
+// compte, jetons, amitiés, participations, games devenues orphelines.
+func TestDeleteAccount(t *testing.T) {
+	s := openTest(t)
+	ida, err := s.CreateAccount("alice", "a@x.fr", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	idb, err := s.CreateAccount("bob", "b@x.fr", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tokA := "5d41402abc4b2a76b9719d911017c591"
+	tokB := "7d793037a0760186574b0282f2f435e7"
+	if err := s.UpsertToken(tokA); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LinkAccount(tokA, ida); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.UpsertToken(tokB); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LinkAccount(tokB, idb); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := s.FriendAdd(ida, idb); err != nil || st != "pending" {
+		t.Fatalf("friend add: %s %v", st, err)
+	}
+	if ok, err := s.FriendAccept(idb, ida); !ok || err != nil {
+		t.Fatalf("friend accept: %v %v", ok, err)
+	}
+	rec := func(ps ...Participation) {
+		t.Helper()
+		now := time.Now()
+		if err := s.RecordGame(GameRecord{StartedAt: now, EndedAt: now, Ranked: true,
+			Scene: "salon", Seats: 2, Players: ps}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec(Participation{Token: tokA, Pseudo: "alice", Placement: 1},
+		Participation{Token: tokB, Pseudo: "bob", Placement: 2}) // A+B
+	rec(Participation{Token: tokB, Pseudo: "bob", Placement: 1})   // B seul
+	rec(Participation{Token: tokA, Pseudo: "alice", Placement: 1}) // A seul → orphelin
+
+	if err := s.DeleteAccount(ida); err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := s.AccountByID(ida); a != nil {
+		t.Fatalf("compte devrait être effacé: %v", a)
+	}
+	if id, _ := s.TokenAccount(tokA); id != 0 {
+		t.Fatalf("jeton devrait être détaché: %d", id)
+	}
+	if fl, _ := s.FriendList(idb); len(fl) != 0 {
+		t.Fatalf("amitié devrait être effacée: %+v", fl)
+	}
+	var n int
+	if err := s.db.QueryRow(`SELECT count(*) FROM participations`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("participations restantes devraient être celles de bob: %d %v", n, err)
+	}
+	if err := s.db.QueryRow(`SELECT count(*) FROM games`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("la partie solo d'alice devrait être orpheline-supprimée: %d %v", n, err)
+	}
+	st, err := s.Stats(idb)
+	if err != nil || st.Games != 2 {
+		t.Fatalf("les stats de bob doivent survivre: %+v %v", st, err)
+	}
+	// Le compte de bob est intact.
+	if a, _ := s.AccountByID(idb); a == nil || a.Pseudo != "bob" {
+		t.Fatal("le compte de bob doit être intact")
+	}
+}

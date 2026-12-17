@@ -137,6 +137,9 @@ l'app), effacement, portabilité, opposition : écrivez à
 <a href="mailto:doodo@sylvainthomas.fr">doodo@sylvainthomas.fr</a>.
 Réponse sous 30 jours. Vous pouvez aussi saisir la
 <a href="https://www.cnil.fr">CNIL</a> en cas de litige.</p>
+<p><strong>Suppression de compte</strong> : dans l'app
+(Compte → Supprimer le compte) ou
+<a href="/delete-account">via cette page</a>.</p>
 </section>
 
 <section>

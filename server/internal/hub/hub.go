@@ -144,6 +144,8 @@ func (h *Hub) Handler() http.Handler {
 	mux.HandleFunc("GET /avatars/{key}", h.avatarServe)
 	mux.HandleFunc("GET /join/{code}", h.joinPage)
 	mux.HandleFunc("GET /privacy", h.privacyPage)
+	mux.HandleFunc("GET /delete-account", h.deleteAccountPage)
+	mux.HandleFunc("POST /delete-account", h.deleteAccountPost)
 	mux.HandleFunc("GET /doodo.apk", h.apkServe)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -325,6 +327,8 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		h.login(c, s, m)
 	case "logout":
 		h.logout(c, s)
+	case "delete_account":
+		h.deleteAccount(c, s, m)
 	case "profile":
 		h.profile(c, s)
 	case "friend_add":

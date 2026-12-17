@@ -272,6 +272,72 @@ func (h *Hub) logout(c *conn, s *session) {
 	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{Token: newTok}})
 }
 
+// deleteAccount : suppression définitive (Play Store §2.1 — la version
+// web est le formulaire GET/POST /delete-account). Le mot de passe est
+// exigé comme sur le web : un jeton volé ne suffit pas à détruire un
+// compte.
+func (h *Hub) deleteAccount(c *conn, s *session, m protocol.ClientMsg) {
+	if h.store == nil {
+		h.sendErr(c, "no_store", "comptes indisponibles sur ce serveur")
+		return
+	}
+	h.mu.Lock()
+	aid := s.accountID
+	h.mu.Unlock()
+	if aid == 0 {
+		h.sendErr(c, "no_account", "aucun compte lié à cette session")
+		return
+	}
+	if !throttle(c.ip) {
+		h.sendErr(c, "throttled", "trop de tentatives — réessaie dans une minute")
+		return
+	}
+	a, err := h.store.AccountByID(aid)
+	// Oracle temporel identique au login : hash factice si miss.
+	hash := dummyPassHash
+	if err == nil && a != nil {
+		hash = a.PassHash
+	}
+	if err != nil || a == nil || !checkPass(hash, m.Pass) {
+		h.sendErr(c, "bad_credentials", "mot de passe incorrect")
+		return
+	}
+	if err := h.store.DeleteAccount(aid); err != nil {
+		slog.Error("delete account", "err", err)
+		h.sendErr(c, "store_err", "suppression impossible")
+		return
+	}
+	h.detachAccount(aid)
+	slog.Info("compte supprimé", "account", aid)
+}
+
+// detachAccount : après une suppression (WS ou web), toutes les sessions
+// encore liées — le demandeur comme ses autres appareils — redeviennent
+// invitées, avec push `account` vide (même sémantique que logout). Les
+// jetons ont été supprimés en base : hello en mintera un nouveau.
+func (h *Hub) detachAccount(aid int64) {
+	h.mu.Lock()
+	var targets []*conn
+	for _, sess := range h.sessions {
+		if sess.accountID != aid {
+			continue
+		}
+		sess.accountID = 0
+		sess.resetMetaLocked()
+		sess.admin = false
+		if sess.member != nil {
+			sess.member.Admin = false
+		}
+		if c := h.conns[sess.tokenString()]; c != nil {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range targets {
+		h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{}})
+	}
+}
+
 // profile : compte + stats agrégées (écran profil du client, §2.4).
 func (h *Hub) profile(c *conn, s *session) {
 	if h.store == nil {

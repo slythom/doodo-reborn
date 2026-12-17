@@ -234,6 +234,7 @@ func acc_register(pseudo: String, email: String, pass_: String) -> void:
 func acc_login(ident: String, pass_: String) -> void:
 	_send({"type": "login", "name": ident, "pass": pass_}) # pseudo ou email (#63)
 func acc_logout() -> void: _send({"type": "logout"})
+func acc_delete_account(pass_: String) -> void: _send({"type": "delete_account", "pass": pass_})
 func acc_profile() -> void: _send({"type": "profile"})
 func friend_add(pseudo: String) -> void: _send({"type": "friend_add", "target": pseudo})
 func friend_accept(id: int) -> void: _send({"type": "friend_accept", "friend": id})
