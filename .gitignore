@@ -6,6 +6,8 @@ server/doodo.db-wal
 # Rapports d'audit — contiennent des détails de vulnérabilités
 security-audit-*.html
 security-audit-*.md
+audit-*.html
+audit-*.md
 
 # Keystores — secrets de signature
 *.keystore
