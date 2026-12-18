@@ -153,15 +153,7 @@ func (h *Hub) register(c *conn, s *session, m protocol.ClientMsg) {
 	}
 	h.mu.Unlock()
 	slog.Info("compte créé", "pseudo", pseudo)
-	// Relecture pour inclure la clé d'avatar attribuée à la création —
-	// le client en a besoin dès le premier upload (aucune reconnexion).
-	info := protocol.AccountInfo{ID: id, Pseudo: pseudo, Email: email}
-	if a, err := h.store.AccountByID(id); err == nil {
-		info.AvatarKey = a.AvatarKey
-	} else {
-		slog.Error("account after register", "err", err)
-	}
-	h.deliver(c, protocol.Envelope{Type: "account", Data: info})
+	h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{ID: id, Pseudo: pseudo, Email: email}})
 }
 
 // login : rattache le jeton au compte existant — les participations
@@ -336,6 +328,57 @@ func (h *Hub) detachAccount(aid int64) {
 	for _, c := range targets {
 		h.deliver(c, protocol.Envelope{Type: "account", Data: protocol.AccountInfo{}})
 	}
+}
+
+// set_avatar : choix dans le catalogue d'avatars prédéfinis (§2.5 /
+// UGC Play Store — plus aucun upload, Text = id du catalogue, '' pour
+// retirer). Propagé aux autres sessions du compte : un device qui
+// change l'avatar met à jour l'affichage partout.
+func (h *Hub) setAvatar(c *conn, s *session, m protocol.ClientMsg) {
+	if h.store == nil {
+		h.sendErr(c, "no_store", "comptes indisponibles sur ce serveur")
+		return
+	}
+	h.mu.Lock()
+	aid := s.accountID
+	h.mu.Unlock()
+	if aid == 0 {
+		h.sendErr(c, "no_account", "avatar réservé aux comptes")
+		return
+	}
+	id := strings.TrimSpace(m.Text)
+	if id != "" && !protocol.Avatars[id] {
+		h.sendErr(c, "bad_avatar", "avatar inconnu du catalogue")
+		return
+	}
+	if err := h.store.SetAvatar(aid, id); err != nil {
+		slog.Error("set avatar", "err", err)
+		h.sendErr(c, "store_err", "enregistrement impossible")
+		return
+	}
+	// Badge de salle : invalide le cache meta de toutes les sessions du
+	// compte, puis pousse l'account rafraîchi sur chacune.
+	a, err := h.store.AccountByID(aid)
+	if err != nil {
+		slog.Error("account after set avatar", "err", err)
+		return
+	}
+	info := protocol.AccountInfo{ID: a.ID, Pseudo: a.Pseudo, Email: a.Email, Avatar: a.HasAvatar, AvatarKey: a.AvatarKey, Admin: a.Admin}
+	h.mu.Lock()
+	var targets []*conn
+	for _, sess := range h.sessions {
+		if sess.accountID == aid {
+			sess.metaAt = time.Time{}
+			if tc := h.conns[sess.tokenString()]; tc != nil {
+				targets = append(targets, tc)
+			}
+		}
+	}
+	h.mu.Unlock()
+	for _, tc := range targets {
+		h.deliver(tc, protocol.Envelope{Type: "account", Data: info})
+	}
+	slog.Info("avatar", "account", aid, "id", id)
 }
 
 // profile : compte + stats agrégées (écran profil du client, §2.4).

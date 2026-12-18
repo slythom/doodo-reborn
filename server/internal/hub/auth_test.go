@@ -309,6 +309,42 @@ func TestProfile(t *testing.T) {
 	}
 }
 
+// set_avatar : catalogue whitelisté (§2.5 / UGC Play Store) — compte
+// requis, id connu imposé, account rafraîchi poussé en retour.
+func TestSetAvatar(t *testing.T) {
+	st := openStore(t)
+	h := New(st)
+	srv := httptest.NewServer(h.Handler())
+	defer srv.Close()
+	wsURL := "ws" + srv.URL[4:] + "/ws"
+
+	c := dial(t, wsURL)
+	defer c.ws.Close(websocket.StatusNormalClosure, "")
+	hello(t, c, "joueur")
+	c.send(t, map[string]any{"type": "set_avatar", "text": "knight"})
+	if e := recvErr(t, c); e.Code != "no_account" {
+		t.Fatalf("attendu no_account, got %+v", e)
+	}
+
+	c.send(t, map[string]any{"type": "register", "name": "alice", "email": "a@x.fr", "pass": "motdepasse42"})
+	c.recv(t, "account", 5*time.Second)
+
+	c.send(t, map[string]any{"type": "set_avatar", "text": "inconnu"})
+	if e := recvErr(t, c); e.Code != "bad_avatar" {
+		t.Fatalf("attendu bad_avatar, got %+v", e)
+	}
+
+	c.send(t, map[string]any{"type": "set_avatar", "text": "knight"})
+	acc := decode[protocol.AccountInfo](t, c.recv(t, "account", 3*time.Second))
+	if !acc.Avatar || acc.AvatarKey != "knight" {
+		t.Fatalf("account après set_avatar: %+v", acc)
+	}
+	a, err := st.AccountByPseudo("alice")
+	if err != nil || a == nil || !a.HasAvatar || a.AvatarKey != "knight" {
+		t.Fatalf("store: %+v err=%v", a, err)
+	}
+}
+
 // delete_account (WS) : mot de passe exigé, session détachée, données
 // effacées — et le formulaire web POST /delete-account fait pareil.
 func TestDeleteAccount(t *testing.T) {

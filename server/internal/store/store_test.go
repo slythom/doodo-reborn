@@ -85,10 +85,10 @@ func TestRotateTokenRevokesOldBearer(t *testing.T) {
 	}
 }
 
-// Migration v5 : une base v4 avec plusieurs comptes doit recevoir des clés
-// d'avatar opaques, uniques et stables — et l'index unique ne doit être
-// créé qu'après leur attribution (sinon les chaînes vides initiales entrent en collision).
-func TestMigrateV5AvatarKeys(t *testing.T) {
+// Migration v7 (avatars prédéfinis, UGC Play Store) : une base v4 avec
+// blobs + clés opaques arrive à un schéma sans colonne avatar, sans
+// index unique, avatar_key vidée ('' = pas d'avatar, id catalogue).
+func TestMigrateV7AvatarReset(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "old.db")
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
@@ -120,8 +120,8 @@ func TestMigrateV5AvatarKeys(t *testing.T) {
 			calzas INTEGER NOT NULL DEFAULT 0,
 			PRIMARY KEY (game_id, token)
 		);
-		INSERT INTO accounts (pseudo, email, pass_hash, created_at) VALUES
-			('alice', 'a@x.fr', 'h', 1), ('bob', 'b@x.fr', 'h', 1);
+		INSERT INTO accounts (pseudo, email, pass_hash, created_at, avatar) VALUES
+			('alice', 'a@x.fr', 'h', 1, x'89504e47'), ('bob', 'b@x.fr', 'h', 1, x'89504e47');
 		PRAGMA user_version = 4;
 	`)
 	if err != nil {
@@ -137,22 +137,28 @@ func TestMigrateV5AvatarKeys(t *testing.T) {
 	}
 	defer s.Close()
 	var version int
-	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 6 {
-		t.Fatalf("user_version=%d err=%v, want 6", version, err)
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 7 {
+		t.Fatalf("user_version=%d err=%v, want 7", version, err)
 	}
-	seen := map[string]bool{}
 	for _, id := range []int64{1, 2} {
 		a, err := s.AccountByID(id)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(a.AvatarKey) != 32 {
-			t.Fatalf("compte %d: clé avatar invalide %q", id, a.AvatarKey)
+		if a.HasAvatar || a.AvatarKey != "" {
+			t.Fatalf("compte %d: avatar attendu effacé, got %+v", id, a)
 		}
-		if seen[a.AvatarKey] {
-			t.Fatalf("clé avatar dupliquée: %q", a.AvatarKey)
-		}
-		seen[a.AvatarKey] = true
+	}
+	// La colonne blob n'existe plus.
+	if _, err := s.db.Exec(`SELECT avatar FROM accounts`); err == nil {
+		t.Fatal("colonne avatar attendue supprimée")
+	}
+	// L'index unique est tombé : deux comptes partagent l'id catalogue.
+	if err := s.SetAvatar(1, "knight"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetAvatar(2, "knight"); err != nil {
+		t.Fatalf("partage d'id catalogue refusé (index unique restant ?): %v", err)
 	}
 }
 

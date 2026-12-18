@@ -6,6 +6,12 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## [v0.13.15] — 2026-12-13
 
 ### Ajouté
+- **Avatars prédéfinis (UGC Play Store)** : catalogue de 11 portraits
+  KayKit embarqués (`assets/avatars/`, rendus par `tools/render_avatars.gd`),
+  grille de choix dans la modale Compte — **l'upload d'images libres
+  est supprimé** (`POST /avatar` et `GET /avatars/{key}` retirés,
+  blobs effacés, migration v7). `avatar_key` devient l'id du
+  catalogue, whitelisté côté serveur ; plus rien à modérer.
 - **Signalement de chat (UGC Play Store)** : bouton ⚑ sur chaque
   message du chat de salle d'attente → confirmation → le message cité
   et les deux pseudos sont enregistrés en base (table `reports`,

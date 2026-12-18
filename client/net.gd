@@ -58,7 +58,7 @@ func ws_url() -> String:
 		u = u.rstrip("/") + "/ws"
 	return u
 
-# http_base : racine HTTP(S) du serveur (avatars…), dérivée de ws_url() —
+# http_base : racine HTTP(S) du serveur (liens /join…), dérivée de ws_url() —
 # wss→https, ws→http, suffixe /ws retiré.
 func http_base() -> String:
 	var u := ws_url().rstrip("/")
@@ -254,42 +254,19 @@ func admin_kick(member_id: String) -> void:
 func admin_resolve() -> void: _send({"type": "admin_resolve"})
 func admin_end() -> void: _send({"type": "admin_end"})
 
-# ---- Avatars (§2.3) : GET /avatars/{avatar_key}.png, cache en mémoire ----
+# ---- Avatars (§2.5) : catalogue prédéfini embarqué (UGC Play Store —
+# plus d'upload ni de HTTP ; avatar_key = id du catalogue) ----
 
-var _avatar_cache := {}   # avatar_key -> ImageTexture
-var _avatar_pending := {} # avatar_key -> [TextureRect en attente]
-
-# Télécharge puis applique l'avatar du compte dans `into` (rendu visible
-# à l'arrivée). Appels multiples pour une même clé mutualisés.
+# Applique l'avatar du catalogue dans `into` (rendu visible). Ids hors
+# catalogue ignorés : la clé vient du serveur, on ne charge que nos
+# propres assets — pas de traversée res:// possible.
 func load_avatar(avatar_key: String, into: TextureRect) -> void:
-	if avatar_key == "" or not is_instance_valid(into):
+	if avatar_key not in UI.AVATARS or not is_instance_valid(into):
 		return
-	if _avatar_cache.has(avatar_key):
-		into.texture = _avatar_cache[avatar_key]
-		into.visible = true
-		return
-	if _avatar_pending.has(avatar_key):
-		_avatar_pending[avatar_key].append(into)
-		return
-	_avatar_pending[avatar_key] = [into]
-	var req := HTTPRequest.new()
-	add_child(req)
-	req.request_completed.connect(_on_avatar_done.bind(avatar_key, req))
-	req.request("%s/avatars/%s.png" % [http_base(), avatar_key])
+	into.texture = load("res://assets/avatars/%s.png" % avatar_key)
+	into.visible = true
 
-func _on_avatar_done(result: int, code: int, _h: PackedStringArray, body: PackedByteArray,
-		avatar_key: String, req: HTTPRequest) -> void:
-	req.queue_free()
-	var waiting: Array = _avatar_pending.get(avatar_key, [])
-	_avatar_pending.erase(avatar_key)
-	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
-		return
-	var img := Image.new()
-	if img.load_png_from_buffer(body) != OK:
-		return
-	var tex := ImageTexture.create_from_image(img)
-	_avatar_cache[avatar_key] = tex
-	for into in waiting:
-		if is_instance_valid(into):
-			into.texture = tex
-			into.visible = true
+# Choix d'un avatar du catalogue ('' = retirer). Le serveur whitelist
+# l'id et pousse l'account rafraîchi à toutes les sessions du compte.
+func set_avatar(id: String) -> void:
+	_send({"type": "set_avatar", "text": id})

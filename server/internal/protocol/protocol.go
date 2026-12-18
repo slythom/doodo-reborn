@@ -117,9 +117,19 @@ type AccountInfo struct {
 	Pseudo    string `json:"pseudo"`
 	Email     string `json:"email"`
 	Avatar    bool   `json:"avatar,omitempty"`
-	AvatarKey string `json:"avatar_key,omitempty"` // capacité publique → GET /avatars/{avatar_key}.png
+	AvatarKey string `json:"avatar_key,omitempty"` // id du catalogue Avatars — le PNG vit dans les assets du client
 	Admin     bool   `json:"admin,omitempty"`      // pouvoirs §4.5 — panneau admin côté client
 	Token     string `json:"token,omitempty"`      // rotation au logout uniquement — à persister comme welcome.token
+}
+
+// Avatars : catalogue d'avatars prédéfinis (§2.5 / UGC Play Store —
+// plus aucun upload : le client choisit un id, le PNG vit dans ses
+// assets embarqués). Miroir de client/ui.gd AVATARS.
+var Avatars = map[string]bool{
+	"knight": true, "mage": true, "barbarian": true,
+	"rogue": true, "rogue_hooded": true, "ranger": true,
+	"skel_minion": true, "skel_mage": true, "skel_rogue": true, "skel_warrior": true,
+	"paco": true,
 }
 
 // StatsInfo : agrégats du profil (§2.4) — parties classées et autres.
@@ -164,7 +174,7 @@ type FriendInfo struct {
 	Presence  string `json:"presence"` // "offline" | "online" | "lobby" | "playing"
 	Room      string `json:"room,omitempty"`
 	Avatar    bool   `json:"avatar,omitempty"`
-	AvatarKey string `json:"avatar_key,omitempty"` // → GET /avatars/{avatar_key}.png
+	AvatarKey string `json:"avatar_key,omitempty"` // id du catalogue Avatars
 	Games     int    `json:"games"`
 	Wins      int    `json:"wins"`
 	Elo       int    `json:"elo"`
@@ -199,7 +209,7 @@ type PlayerView struct {
 	// joueurs humains ; absent (0/false) pour invités et bots.
 	Account   int64  `json:"account,omitempty"`
 	Avatar    bool   `json:"avatar,omitempty"`
-	AvatarKey string `json:"avatar_key,omitempty"` // → GET /avatars/{avatar_key}.png
+	AvatarKey string `json:"avatar_key,omitempty"` // id du catalogue Avatars
 	Games     int    `json:"games,omitempty"`      // badge de statut calculé côté client
 	Wins      int    `json:"wins,omitempty"`
 }

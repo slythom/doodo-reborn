@@ -1,10 +1,6 @@
 package hub
 
 import (
-	"bytes"
-	"image"
-	"image/png"
-	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -102,7 +98,7 @@ func TestPlayerViewAccountMeta(t *testing.T) {
 
 	alice := dial(t, wsURL)
 	defer alice.ws.Close(websocket.StatusNormalClosure, "")
-	tokA := hello(t, alice, "alice")
+	hello(t, alice, "alice")
 	alice.send(t, map[string]any{"type": "register", "name": "alice", "email": "a@x.fr", "pass": "motdepasse42"})
 	acc := decode[protocol.AccountInfo](t, alice.recv(t, "account", 5*time.Second))
 
@@ -111,24 +107,20 @@ func TestPlayerViewAccountMeta(t *testing.T) {
 	if len(v.Players) != 1 || v.Players[0].Account != acc.ID {
 		t.Fatalf("account attendu %d : %+v", acc.ID, v.Players)
 	}
-	if acc.AvatarKey == "" {
-		t.Fatal("account.avatar_key attendu dans la réponse register")
+	if acc.Avatar || acc.AvatarKey != "" {
+		t.Fatalf("aucun avatar attendu à l'inscription: %+v", acc)
 	}
 	if v.Players[0].Avatar {
-		t.Fatal("avatar ne devrait pas être présent sans upload")
+		t.Fatal("avatar ne devrait pas être présent sans choix")
 	}
 
-	// Upload d'un avatar via l'endpoint réel → le flag remonte dans la vue
-	// suivante (l'upload invalide le cache méta de la session).
-	var pngBuf bytes.Buffer
-	_ = png.Encode(&pngBuf, image.NewRGBA(image.Rect(0, 0, 4, 4)))
-	req, _ := http.NewRequest("POST", srv.URL+"/avatar", &pngBuf)
-	req.Header.Set("Authorization", "Bearer "+tokA)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("upload avatar: err=%v status=%v", err, resp.StatusCode)
+	// Choix d'un avatar du catalogue → le flag remonte dans la vue
+	// suivante (set_avatar invalide le cache méta de la session).
+	alice.send(t, map[string]any{"type": "set_avatar", "text": "knight"})
+	acc = decode[protocol.AccountInfo](t, alice.recv(t, "account", 3*time.Second))
+	if !acc.Avatar || acc.AvatarKey != "knight" {
+		t.Fatalf("account après set_avatar: %+v", acc)
 	}
-	resp.Body.Close()
 	bob := dial(t, wsURL)
 	defer bob.ws.Close(websocket.StatusNormalClosure, "")
 	hello(t, bob, "bob")
@@ -172,7 +164,7 @@ func TestLoginSwitchInvalidatesAccountMetaCache(t *testing.T) {
 	hello(t, c, "invite")
 	c.send(t, map[string]any{"type": "register", "name": "alice", "email": "a@x.fr", "pass": "motdepasse42"})
 	accA := decode[protocol.AccountInfo](t, c.recv(t, "account", 5*time.Second))
-	if err := st.SetAvatar(accA.ID, []byte("png")); err != nil {
+	if err := st.SetAvatar(accA.ID, "knight"); err != nil {
 		t.Fatal(err)
 	}
 	bobID, err := st.CreateAccount("bob", "b@x.fr", hashPass("motdepasse42"))
@@ -182,7 +174,7 @@ func TestLoginSwitchInvalidatesAccountMetaCache(t *testing.T) {
 
 	c.send(t, map[string]any{"type": "create"})
 	v := decode[protocol.View](t, c.recv(t, "room_state", 3*time.Second))
-	if len(v.Players) != 1 || !v.Players[0].Avatar || v.Players[0].AvatarKey != accA.AvatarKey {
+	if len(v.Players) != 1 || !v.Players[0].Avatar || v.Players[0].AvatarKey != "knight" {
 		t.Fatalf("meta alice attendue en cache initial: %+v", v.Players)
 	}
 
@@ -202,7 +194,7 @@ func TestLoginSwitchInvalidatesAccountMetaCache(t *testing.T) {
 	if p.Account != bobID {
 		t.Fatalf("account bob attendu, got %+v", p)
 	}
-	if p.Avatar || p.AvatarKey == accA.AvatarKey {
+	if p.Avatar || p.AvatarKey != "" {
 		t.Fatalf("meta du compte précédent recyclée: %+v", p)
 	}
 }

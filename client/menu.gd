@@ -897,7 +897,7 @@ func _refresh_acct() -> void:
 		_acct_sub.add_theme_color_override("font_color", UI.DIM)
 		_acct_q.visible = false
 		if Net.account_info.get("avatar", false):
-			_fetch_avatar(_acct_av, String(Net.account_info.get("avatar_key", "")))
+			Net.load_avatar(String(Net.account_info.get("avatar_key", "")), _acct_av)
 
 # Tuile de stat (modale compte) : gros chiffre + légende discrète sur
 # fond carte. Retourne le Label de valeur à remplir.
@@ -999,21 +999,18 @@ func _account_modal() -> void:
 				Net.account_info["avatar"] = true
 				Net.account_info["id"] = int(acct.get("id", 0))
 				Net.account_info["avatar_key"] = String(acct.get("avatar_key", ""))
-				_fetch_avatar(av, String(acct.get("avatar_key", "")))
+				Net.load_avatar(String(acct.get("avatar_key", "")), av)
 		Net.profile.connect(prof_cb)
 		m.tree_exited.connect(func() -> void: Net.profile.disconnect(prof_cb))
 		_acc_send(func() -> void: Net.acc_profile(), status)
 		if Net.account_info.get("avatar", false):
-			_fetch_avatar(av, String(Net.account_info.get("avatar_key", "")))
+			Net.load_avatar(String(Net.account_info.get("avatar_key", "")), av)
 		var fr_btn := UI.button("AMIS", "btn", true)
 		fr_btn.pressed.connect(_friends_modal)
 		m.add_child(fr_btn)
 		_amis_badge(fr_btn)
 		var av_btn := UI.button("CHANGER D'AVATAR", "btn", true)
-		av_btn.pressed.connect(func() -> void:
-			_pick_avatar(status, func() -> void:
-				Net.account_info["avatar"] = true
-				_fetch_avatar(av, String(Net.account_info.get("avatar_key", "")))))
+		av_btn.pressed.connect(func() -> void: _avatar_picker(av))
 		m.add_child(av_btn)
 		var out := UI.button("SE DÉCONNECTER", "dudo", true)
 		out.pressed.connect(func() -> void:
@@ -1326,69 +1323,37 @@ func _wr_badge(games: int, wins: int) -> Dictionary:
 			return {"label": t[1], "color": t[2]}
 	return {"label": "NOOB", "color": UI.DIM}
 
-# _fetch_avatar : GET /avatars/{avatar_key}.png → texture (cache-bust
-# ?t= pour voir le nouvel avatar après upload).
-func _fetch_avatar(tr: TextureRect, avatar_key: String) -> void:
-	if avatar_key == "":
-		return
-	var req := HTTPRequest.new()
-	add_child(req)
-	req.request_completed.connect(func(_r: int, code: int, _h: PackedStringArray, body: PackedByteArray) -> void:
-		req.queue_free()
-		if code == 200 and is_instance_valid(tr):
-			var img := Image.new()
-			if img.load_png_from_buffer(body) == OK:
-				tr.texture = ImageTexture.create_from_image(img)
-				tr.visible = true)
-	req.request("%s/avatars/%s.png?t=%d" % [Net.http_base(), avatar_key,
-		int(Time.get_unix_time_from_system())])
-
-# _pick_avatar : sélecteur natif (SAF sur Android) puis upload.
-func _pick_avatar(status: Label, done: Callable) -> void:
-	if not DisplayServer.has_feature(DisplayServer.FEATURE_NATIVE_DIALOG_FILE):
-		status.text = "sélecteur de fichier indisponible"
-		return
-	DisplayServer.file_dialog_show("Choisir un avatar", "", "", false,
-		DisplayServer.FILE_DIALOG_MODE_OPEN_FILE,
-		PackedStringArray(["*.png,*.jpg,*.jpeg,*.webp ; Images"]),
-		func(ok: bool, paths: PackedStringArray, _i: int) -> void:
-			if ok and not paths.is_empty():
-				_upload_avatar(paths[0], status, done))
-
-# _upload_avatar : lit le fichier, recadre en carré 128×128 PNG et POST
-# sur /avatar (Bearer = jeton de session — l'auth côté serveur).
-func _upload_avatar(path: String, status: Label, done: Callable) -> void:
-	var f := FileAccess.open(path, FileAccess.READ)
-	if f == null:
-		status.text = "lecture impossible : " + error_string(FileAccess.get_open_error())
-		return
-	var data := f.get_buffer(f.get_length())
-	var img := Image.new()
-	var err := ERR_UNAVAILABLE
-	if data.size() >= 8 and data.slice(0, 8) == PackedByteArray([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]):
-		err = img.load_png_from_buffer(data)
-	elif data.size() >= 3 and data[0] == 0xFF and data[1] == 0xD8:
-		err = img.load_jpg_from_buffer(data)
-	elif data.size() >= 4 and data.slice(0, 4).get_string_from_ascii() == "RIFF":
-		err = img.load_webp_from_buffer(data)
-	if err != OK:
-		status.text = "image non reconnue (png, jpg, webp)"
-		return
-	var side := mini(img.get_width(), img.get_height())
-	img = img.get_region(Rect2i((img.get_width() - side) / 2, (img.get_height() - side) / 2, side, side))
-	img.resize(128, 128, Image.INTERPOLATE_BILINEAR)
-	var req := HTTPRequest.new()
-	add_child(req)
-	req.request_completed.connect(func(_r: int, code: int, _h: PackedStringArray, _b: PackedByteArray) -> void:
-		req.queue_free()
-		if code == 204:
-			status.text = "avatar enregistré"
-			done.call()
-		else:
-			status.text = "envoi refusé (%d)" % code)
-	req.request_raw(Net.http_base() + "/avatar",
-		PackedStringArray(["Authorization: Bearer " + Net.token]),
-		HTTPClient.METHOD_POST, img.save_png_to_buffer())
+# _avatar_picker : grille du catalogue prédéfini (§2.5 / UGC Play
+# Store — remplace l'upload d'image libre). Le choix envoie l'id au
+# serveur qui le whitelist et pousse l'account rafraîchi à toutes les
+# sessions du compte ; l'affichage local est mis à jour d'avance.
+func _avatar_picker(av: TextureRect) -> void:
+	var m := UI.open_modal(self, 480)
+	var t := UI.pix_label("TON AVATAR", 14, UI.BLUE_DK)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	m.add_child(t)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	m.add_child(grid)
+	for id in UI.AVATARS:
+		var b := UI.button("", "btn")
+		b.custom_minimum_size = Vector2(92, 92)
+		var tr := UI.avatar_rect(84)
+		tr.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(tr)
+		Net.load_avatar(id, tr)
+		var aid: String = id
+		b.pressed.connect(func() -> void:
+			Net.set_avatar(aid)
+			Net.account_info["avatar"] = true
+			Net.account_info["avatar_key"] = aid
+			Net.load_avatar(aid, av)
+			UI.toast(self, "Avatar enregistré")
+			m.close())
+		grid.add_child(b)
 
 # Envoie les options complètes avec un champ modifié — les clés du moteur
 # (§1.3) vivent sous options.game.

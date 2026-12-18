@@ -140,8 +140,9 @@ func (h *Hub) janitor() {
 func (h *Hub) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", h.serveWS)
-	mux.HandleFunc("POST /avatar", h.avatarUpload)
-	mux.HandleFunc("GET /avatars/{key}", h.avatarServe)
+	// Plus de POST /avatar ni GET /avatars/{key} : migration v7 — les
+	// avatars sont un catalogue prédéfini embarqué dans le client (UGC
+	// Play Store : zéro image uploadée à modérer).
 	mux.HandleFunc("GET /join/{code}", h.joinPage)
 	mux.HandleFunc("GET /privacy", h.privacyPage)
 	mux.HandleFunc("GET /delete-account", h.deleteAccountPage)
@@ -333,6 +334,8 @@ func (h *Hub) dispatch(c *conn, s *session, m protocol.ClientMsg) {
 		h.deleteAccount(c, s, m)
 	case "profile":
 		h.profile(c, s)
+	case "set_avatar":
+		h.setAvatar(c, s, m)
 	case "friend_add":
 		h.friendAdd(c, s, m)
 	case "friend_accept":

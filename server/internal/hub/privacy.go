@@ -85,7 +85,7 @@ transmises à personne.</p>
 <tr><td>Pseudo</td><td>Vous identifier en partie et dans les classements</td></tr>
 <tr><td>Adresse email</td><td>Identifiant de compte (comptes uniquement)</td></tr>
 <tr><td>Mot de passe</td><td>Authentification — stocké <strong>haché</strong> (argon2id), jamais en clair</td></tr>
-<tr><td>Avatar</td><td>Image de profil, optionnelle, que vous fournissez</td></tr>
+<tr><td>Avatar</td><td>Personnage choisi dans le catalogue intégré — aucune image n'est envoyée par les joueurs</td></tr>
 <tr><td>Statistiques de jeu</td><td>Parties, victoires, classement ELO, dés perdus</td></tr>
 <tr><td>Liste d'amis</td><td>Fonctionnalité sociale, créée à votre demande</td></tr>
 <tr><td>Adresse IP &amp; journaux</td><td>Anti-abus et diagnostic technique, conservation courte</td></tr>

@@ -528,6 +528,13 @@ static func open_modal(parent: Node, min_w := 0.0, passthrough := false,
 	pop_in(p)
 	return m
 
+# Catalogue d'avatars prédéfinis (§2.5 / UGC Play Store — miroir du map
+# protocol.Avatars côté serveur) : PNG dans assets/avatars/{id}.png.
+const AVATARS := [
+	"paco", "knight", "mage", "barbarian", "rogue", "rogue_hooded", "ranger",
+	"skel_minion", "skel_mage", "skel_rogue", "skel_warrior",
+]
+
 # Messages prédéfinis du chat en partie (§4.3) — le serveur whitelist les
 # ids en jeu ; le texte libre n'est possible qu'en salle d'attente.
 const CHAT_MSGS := {
